@@ -57,11 +57,6 @@ public class HealthController {
         return ResponseEntity.ok(Map.of(
                 "service", "gymvip-comunicaciones",
                 "status", "UP",
-                "mode", mode,
-                "emailMode", emailMode,
-                "whatsappEnabled", waEnabled,
-                "whatsappProvider", waProvider,
-                "emailProvider", emailProvider,
                 "timestamp", Instant.now().toString()
         ));
     }

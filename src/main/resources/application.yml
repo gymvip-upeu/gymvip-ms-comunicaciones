@@ -6,6 +6,9 @@ server:
 spring:
   application:
     name: gymvip-comunicaciones
+  config:
+    import:
+      - "optional:file:./.env[.properties]"
   datasource:
     url: ${COMMS_DB_URL:${DATABASE_URL:jdbc:postgresql://localhost:5432/gymvip}}
     username: ${COMMS_DB_USERNAME:${DATABASE_USERNAME:postgres}}
