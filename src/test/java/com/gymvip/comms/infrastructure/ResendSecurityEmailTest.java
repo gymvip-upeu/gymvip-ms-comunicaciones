@@ -119,7 +119,7 @@ class ResendSecurityEmailTest {
         HttpResponse<String> response = mock(HttpResponse.class);
         when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(response);
         when(response.statusCode()).thenReturn(403);
-        var sender = new ResendEmailSender("fixture-private-key", "test@example.test", client);
+        var sender = new ResendEmailSender("fixture-private-key", "test@notifications.fixture.org", client);
         var error = assertThrows(IllegalStateException.class, () ->
                 sender.sendEmail("qa@example.test", "Test", "password_changed", Map.of()));
         assertFalse(error.getMessage().contains("fixture-private-key"));
