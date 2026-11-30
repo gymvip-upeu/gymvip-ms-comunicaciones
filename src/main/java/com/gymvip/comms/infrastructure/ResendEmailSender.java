@@ -33,7 +33,7 @@ public class ResendEmailSender implements EmailSender {
     @org.springframework.beans.factory.annotation.Autowired
     public ResendEmailSender(
             @Value("${email.resend.api-key:}") String apiKey,
-            @Value("${email.from:notificaciones@gymvip.pe}") String fromEmail
+            @Value("${email.from:}") String fromEmail
     ) {
         this(apiKey, fromEmail, HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
@@ -42,18 +42,34 @@ public class ResendEmailSender implements EmailSender {
 
     ResendEmailSender(String apiKey, String fromEmail, HttpClient httpClient) {
         this.apiKey = apiKey != null ? apiKey.trim() : "";
-        this.fromEmail = fromEmail != null ? fromEmail.trim() : "notificaciones@gymvip.pe";
+        this.fromEmail = fromEmail != null ? fromEmail.trim() : "";
         this.httpClient = httpClient;
     }
 
     public boolean isConfigured() {
-        return !apiKey.isBlank();
+        return !apiKey.isBlank() && usableSender(fromEmail);
+    }
+
+    // Presence of configuration is not proof of provider authorization or delivery.
+    private static boolean usableSender(String configured) {
+        if (configured == null || configured.contains("\r") || configured.contains("\n")) return false;
+        String address = configured.trim();
+        if (address.contains("<")) {
+            if (!address.endsWith(">") || address.indexOf('<') != address.lastIndexOf('<')) return false;
+            address = address.substring(address.indexOf('<') + 1, address.length() - 1).trim();
+        }
+        if (!address.matches("[^\\s<>@]+@(?:[A-Za-z0-9-]+\\.)+[A-Za-z]{2,}")) return false;
+        String domain = address.substring(address.indexOf('@') + 1).toLowerCase(java.util.Locale.ROOT);
+        return !domain.contains("tu-dominio") && !domain.contains("tu_dominio") && !domain.contains("your-domain")
+                && !domain.endsWith(".invalid") && !domain.endsWith(".test") && !domain.endsWith(".example")
+                && !java.util.Set.of("example.com", "example.org", "example.net", "gmail.com", "outlook.com",
+                        "hotmail.com", "yahoo.com").contains(domain);
     }
 
     @Override
     public String sendEmail(String to, String subject, String template, Map<String, Object> variables) {
         if (!isConfigured()) {
-            throw new IllegalStateException("Resend API Key no configurada. Configure RESEND_API_KEY en las variables de entorno.");
+            throw new IllegalStateException("Correo sin configurar. Revisa RESEND_API_KEY y un EMAIL_FROM real y autorizado.");
         }
 
         try {

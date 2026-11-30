@@ -226,3 +226,13 @@ El microservicio escuchará en `http://localhost:8082`.
 - **Fecha:** 23 de Noviembre de 2026.
 - **Revisión de Ingeniería:** Consolidación Maestra Sprint 1 & 2 / Release Candidate v2.5.
 - **Autoría:** Equipo de Ingeniería GYM VIP / VIP CENTER FIT.
+
+## Remitente obligatorio para correo real
+
+`EMAIL_FROM` debe configurarse explícitamente. Una clave Resend por sí sola no habilita el canal si el remitente falta, tiene caracteres de cabecera, usa `TU-DOMINIO`, un dominio reservado de ejemplo o una cuenta pública como Gmail. `CONFIGURED_REAL` describe configuración aceptable; no demuestra DNS verificado, autorización del proveedor ni entrega.
+
+Para una prueba interna puede usarse `EMAIL_FROM=onboarding@resend.dev`, solo hacia el correo de la cuenta de Resend. Para enviar códigos y avisos a clientes se requiere un dominio propio verificado. No usar el dominio de ejemplo del tutorial ni una dirección Gmail como remitente. Las claves de solo envío son adecuadas: no ampliar a Full Access para permitir un diagnóstico de dominios.
+
+Después de modificar Environment en Render, aplicar el cambio y desplegar/reiniciar Comunicaciones. La configuración local `.env` no reemplaza esa acción. El perfil del usuario solo cambia su correo tras reautenticación y verificación; un correo de prueba no modifica cuentas.
+
+Regresión: ResendSenderConfigurationTest cubre remitentes de ejemplo, formato/cabeceras, ausencia de remitente/clave y el modo de prueba. No realiza envíos. Ver guía operativa central en `../documentos/auditoria-evolucion-gymvip/08-decisiones-plan-maestro/CIERRE_OPERATIVO_INTEGRACIONES_Y_DIRECTORIO.md`.
