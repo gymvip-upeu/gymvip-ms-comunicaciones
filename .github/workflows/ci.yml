@@ -20,6 +20,21 @@ jobs:
     name: Build & Test Comms Service
     runs-on: ubuntu-latest
 
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: comms_ci
+          POSTGRES_USER: comms_ci
+          POSTGRES_PASSWORD: ci_ephemeral_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
     steps:
       - name: Checkout Código Fuente
         uses: actions/checkout@v4
@@ -39,5 +54,32 @@ jobs:
           chmod +x ./mvnw
           ./mvnw test -B
 
+      - name: Verificar PostgreSQL real y Flyway V1 a V3
+        env:
+          CI_POSTGRES: 'true'
+          SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/comms_ci
+          SPRING_DATASOURCE_USERNAME: comms_ci
+          SPRING_DATASOURCE_PASSWORD: ci_ephemeral_password
+          SPRING_DATASOURCE_DRIVER_CLASS_NAME: org.postgresql.Driver
+          SPRING_DATASOURCE_HIKARI_SCHEMA: comms_ci
+          SPRING_JPA_PROPERTIES_HIBERNATE_DEFAULT_SCHEMA: comms_ci
+          SPRING_JPA_HIBERNATE_DDL_AUTO: validate
+          SPRING_FLYWAY_ENABLED: 'true'
+          SPRING_FLYWAY_SCHEMAS: comms_ci
+          SPRING_FLYWAY_DEFAULT_SCHEMA: comms_ci
+          SPRING_FLYWAY_TABLE: flyway_schema_history_comms
+          SPRING_FLYWAY_CREATE_SCHEMAS: 'true'
+          SPRING_FLYWAY_BASELINE_ON_MIGRATE: 'false'
+          COMMS_SERVICE_TOKEN: test-token-12345
+          WHATSAPP_APP_SECRET: test-app-secret-12345
+        run: ./mvnw test -B
+
       - name: Empaquetar Microservicio
         run: ./mvnw package -DskipTests -B
+
+      - name: Conservar resultados de verificación
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: comms-surefire-reports
+          path: target/surefire-reports/
