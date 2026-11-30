@@ -28,7 +28,8 @@ public class WhatsAppService {
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Pattern POSSIBLE_OTP = Pattern.compile("\\b[0-9]{6,8}\\b");
     private static final Set<String> SECURITY_TEMPLATES = Set.of("account_activation", "company_activation",
-            "company_temporary_password", "member_signup_code", "member_signup_password", "password_reset", "password_changed");
+            "company_temporary_password", "member_signup_code", "member_signup_password", "password_reset", "password_changed",
+            "account_email_change", "account_email_changed");
 
     private final WhatsAppSender whatsAppSender;
     private final CommunicationAttemptRepository attemptRepository;

@@ -80,6 +80,38 @@ class ResendSecurityEmailTest {
                 sender.renderContent("password_reset", Map.of("link", "javascript:alert(1)")));
     }
 
+    @Test
+    void accountEmailChangeRendersOnlySixDigitCodeAndFixedInstructions() {
+        var sender = new ResendEmailSender("fixture", "test@example.test");
+        String html = sender.renderContent("account_email_change", Map.of(
+                "code", "012345", "idempotencyKey", "private-request-key",
+                "temporaryPassword", "never-render-password", "token", "never-render-token",
+                "link", "javascript:never-render", "unexpected", "never-render-extra"));
+        assertTrue(html.contains("Confirma tu nuevo correo"));
+        assertTrue(html.contains("012345"));
+        assertTrue(html.contains("10 minutos"));
+        assertTrue(html.contains("portal o en la app"));
+        assertFalse(html.contains("private-request-key"));
+        assertFalse(html.contains("never-render"));
+        assertFalse(html.contains("href="));
+        for (String invalid : new String[]{"12345", "1234567", "<12345", "abcdef"}) {
+            assertThrows(IllegalArgumentException.class, () -> sender.renderContent("account_email_change", Map.of("code", invalid)));
+        }
+        assertThrows(IllegalArgumentException.class, () -> sender.renderContent("account_email_change", Map.of()));
+    }
+
+    @Test
+    void accountEmailChangedNoticeNeverRendersCredentialsOrCode() {
+        var sender = new ResendEmailSender("fixture", "test@example.test");
+        String html = sender.renderContent("account_email_changed", Map.of(
+                "code", "never-expose-code", "temporaryPassword", "never-expose-password",
+                "token", "never-expose-token", "idempotencyKey", "never-expose-key"));
+        assertTrue(html.contains("Tu correo fue actualizado"));
+        assertTrue(html.contains("Si no solicitaste este cambio"));
+        assertFalse(html.contains("never-expose"));
+        assertFalse(html.contains("href="));
+    }
+
     @SuppressWarnings("unchecked")
     @Test
     void providerErrorsAreSanitizedAndSuccessfulResponsesRequireAnIdentifier() throws Exception {
