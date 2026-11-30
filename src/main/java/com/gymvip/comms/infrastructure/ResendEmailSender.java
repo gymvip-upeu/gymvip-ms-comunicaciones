@@ -91,11 +91,15 @@ public class ResendEmailSender implements EmailSender {
                 return id;
             } else {
                 log.warn("[RESEND] Envío rechazado, HTTP {}", response.statusCode());
-                throw new IllegalStateException("El proveedor de correo rechazó el envío (HTTP " + response.statusCode() + ").");
+                if (response.statusCode() >= 400 && response.statusCode() < 500) {
+                    throw new com.gymvip.comms.domain.EmailDispatchRejectedException("El proveedor de correo rechazó el envío (HTTP " + response.statusCode() + ").");
+                }
+                throw new IllegalStateException("Resultado de correo no confirmado.");
             }
         } catch (Exception e) {
             log.warn("[RESEND] No se pudo completar el envío ({})", e.getClass().getSimpleName());
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            if (e instanceof com.gymvip.comms.domain.EmailDispatchRejectedException rejected) throw rejected;
             throw new IllegalStateException("No se pudo completar el envío del correo.");
         }
     }

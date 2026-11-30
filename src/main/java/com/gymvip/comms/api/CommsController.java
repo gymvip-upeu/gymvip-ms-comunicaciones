@@ -62,12 +62,22 @@ public class CommsController {
 
     @PostMapping("/email")
     public ResponseEntity<?> sendEmail(@Valid @RequestBody SendEmailRequest request) {
-        String deliveryId = emailSender.sendEmail(request.to(), request.subject(), request.template(), request.variables());
+        try {
+        var result = whatsAppService.processEmailRequest(request.to(), request.subject(), request.template(), request.variables());
+        String deliveryId = result.externalMessageId();
+        if (deliveryId == null) {
+            return ResponseEntity.status(502).body(Map.of("status", result.status().name(),
+                    "message", "No se confirmó la aceptación del correo.", "id", result.id()));
+        }
         return ResponseEntity.ok(Map.of(
                 "status", deliveryId.startsWith("sim_mail_") ? "SIMULATED_DISPATCHED" : "ACEPTADO_PROVEEDOR",
                 "deliveryId", deliveryId,
-                "recipient", request.to()
+                "recipient", request.to(),
+                "id", result.id()
         ));
+        } catch (IllegalArgumentException invalid) {
+            return ResponseEntity.badRequest().body(Map.of("error", invalid.getMessage()));
+        }
     }
 
     @PostMapping("/whatsapp")

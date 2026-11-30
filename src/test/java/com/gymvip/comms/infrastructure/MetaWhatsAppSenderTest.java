@@ -19,6 +19,21 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 class MetaWhatsAppSenderTest {
 
+    @Test void transportFailureAndMissingAcknowledgementRemainUnknown() {
+        for (boolean transportFailure : new boolean[]{true, false}) {
+            RestClient.Builder builder = RestClient.builder();
+            var server = MockRestServiceServer.bindTo(builder).build();
+            var sender = new MetaWhatsAppSender("phone_123", "token_abc", "v20.0", simulationSender, builder.build());
+            var expectation = server.expect(requestTo("https://graph.facebook.com/v20.0/phone_123/messages"));
+            if (transportFailure) expectation.andRespond(withException(new java.io.IOException("fixture transport error")));
+            else expectation.andRespond(withSuccess("{\"messages\":[{}]}", MediaType.APPLICATION_JSON));
+            var result = sender.send(new WhatsAppSender.WhatsAppSendRequest("+51987654321", "hello_world", "en_US", List.of()));
+            assertEquals(CommunicationStatus.DESCONOCIDO, result.status());
+            assertFalse(result.retryable());
+            server.verify();
+        }
+    }
+
     private final SimulationWhatsAppSender simulationSender = new SimulationWhatsAppSender();
 
     @Test

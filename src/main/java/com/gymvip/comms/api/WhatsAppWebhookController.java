@@ -26,6 +26,8 @@ import java.util.*;
 @RestController
 @RequestMapping("/api/v1/webhooks/whatsapp")
 public class WhatsAppWebhookController {
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.core.env.Environment environment = new org.springframework.core.env.StandardEnvironment();
 
     private static final Logger log = LoggerFactory.getLogger(WhatsAppWebhookController.class);
 
@@ -61,13 +63,14 @@ public class WhatsAppWebhookController {
     ) {
         log.info("[WEBHOOK WHATSAPP] Solicitud de verificación recibida. Mode: {}, Token: {}", mode, token != null ? "***" : "null");
 
-        if ("production".equalsIgnoreCase(commsMode) &&
-                (verifyToken == null || verifyToken.isBlank() || "gymvip_meta_webhook_token_2026".equals(verifyToken))) {
+        if (com.gymvip.comms.infrastructure.ProductionPolicy.isProduction(commsMode, environment) &&
+                (verifyToken == null || verifyToken.isBlank() || "gymvip_meta_webhook_token_2026".equals(verifyToken.trim()))) {
             log.error("[WEBHOOK WHATSAPP CRITICAL] Token de verificación por defecto rechazado en producción.");
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Default webhook verify token rejected in production");
         }
 
-        if ("subscribe".equals(mode) && verifyToken.equals(token)) {
+        if ("subscribe".equals(mode) && verifyToken != null && !verifyToken.isBlank() && token != null
+                && MessageDigest.isEqual(verifyToken.getBytes(StandardCharsets.UTF_8), token.getBytes(StandardCharsets.UTF_8))) {
             log.info("[WEBHOOK WHATSAPP] Verificación exitosa. Retornando challenge a Meta.");
             return ResponseEntity.ok(challenge);
         }
@@ -89,7 +92,7 @@ public class WhatsAppWebhookController {
     ) {
         log.info("[WEBHOOK WHATSAPP] Notificación de evento entrante recibida de Meta.");
 
-        if ("production".equalsIgnoreCase(commsMode) && (appSecret == null || appSecret.isBlank())) {
+        if (com.gymvip.comms.infrastructure.ProductionPolicy.isProduction(commsMode, environment) && (appSecret == null || appSecret.isBlank())) {
             log.error("[WEBHOOK WHATSAPP CRITICAL] En producción se exige WHATSAPP_APP_SECRET para validar firmas.");
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Firma criptográfica HMAC requerida en producción"));
         }
@@ -126,6 +129,14 @@ public class WhatsAppWebhookController {
                             Optional<CommunicationAttempt> opt = attemptRepository.findByExternalMessageId(wamid);
                             if (opt.isPresent()) {
                                 CommunicationAttempt attempt = opt.get();
+                                // While a retry owns this row, an old dispatch cannot release it.
+                                // A late confirmed delivery remains authoritative and prevents re-sending.
+                                if (attempt.getStatus() == CommunicationStatus.SOLICITADO
+                                        && !"delivered".equals(statusStr) && !"read".equals(statusStr)) continue;
+                                // Late/out-of-order failures must never erase a confirmed delivery.
+                                if ((attempt.getReadAt() != null || attempt.getStatus() == CommunicationStatus.LEIDO)
+                                        || ((attempt.getDeliveredAt() != null || attempt.getStatus() == CommunicationStatus.ENTREGADO)
+                                            && !"read".equals(statusStr))) continue;
                                 switch (statusStr) {
                                     case "sent" -> {
                                         attempt.setStatus(CommunicationStatus.ENVIADO);

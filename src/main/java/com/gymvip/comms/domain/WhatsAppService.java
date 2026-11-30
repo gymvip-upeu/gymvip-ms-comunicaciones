@@ -4,6 +4,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.beans.factory.annotation.Autowired;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -21,13 +23,63 @@ public class WhatsAppService {
     private static final Pattern PHONE_DIGITS_PATTERN = Pattern.compile("^\\+?[0-9]{8,15}$");
     private static final Pattern USERNAME_PATTERN = Pattern.compile("^@?[a-zA-Z0-9._]{3,30}$");
     private static final Pattern BSUID_PATTERN = Pattern.compile("^[a-zA-Z0-9._-]{6,128}$");
+    private static final Pattern SENSITIVE_CONTENT = Pattern.compile(
+            "password|passwd|contrase[nñ]a|secret|token|credential|authorization|\\botp\\b|verification[ _-]*code|c[oó]digo[ _-]*(?:de[ _-]*)?(?:verificaci[oó]n|autenticaci[oó]n)",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern POSSIBLE_OTP = Pattern.compile("\\b[0-9]{6,8}\\b");
+    private static final Set<String> SECURITY_TEMPLATES = Set.of("account_activation", "company_activation",
+            "company_temporary_password", "member_signup_code", "member_signup_password", "password_reset", "password_changed");
 
     private final WhatsAppSender whatsAppSender;
     private final CommunicationAttemptRepository attemptRepository;
+    private final EmailSender emailSender;
+    private final ObjectMapper payloadMapper = new ObjectMapper();
 
     public WhatsAppService(WhatsAppSender whatsAppSender, CommunicationAttemptRepository attemptRepository) {
+        this(whatsAppSender, attemptRepository, null);
+    }
+
+    @Autowired
+    public WhatsAppService(WhatsAppSender whatsAppSender, CommunicationAttemptRepository attemptRepository, EmailSender emailSender) {
         this.whatsAppSender = whatsAppSender;
         this.attemptRepository = attemptRepository;
+        this.emailSender = emailSender;
+    }
+
+    public record RetryPayload(ChannelType channel, String templateName, String language,
+                               List<String> parameters, String subject, Map<String, Object> variables) {}
+
+    private String serializePayload(RetryPayload payload) {
+        try {
+            String json = payloadMapper.writeValueAsString(payload);
+            if (json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 16_384) {
+                throw new IllegalArgumentException("Contenido reintentable excede el límite de 16 KiB");
+            }
+            return json;
+        }
+        catch (IllegalArgumentException e) { throw e; }
+        catch (Exception e) { throw new IllegalArgumentException("Contenido de comunicación no serializable"); }
+    }
+
+    private boolean containsSensitiveVariables(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            return map.entrySet().stream().anyMatch(entry ->
+                    String.valueOf(entry.getKey()).toLowerCase(Locale.ROOT).matches(".*(password|passwd|secret|token|code|credential|authorization|link).*")
+                    || containsSensitiveVariables(entry.getValue()));
+        }
+        if (value instanceof Iterable<?> values) {
+            for (Object item : values) if (containsSensitiveVariables(item)) return true;
+        }
+        if (value instanceof String text) {
+            return SENSITIVE_CONTENT.matcher(text).find() || POSSIBLE_OTP.matcher(text).find();
+        }
+        return false;
+    }
+
+    private boolean isSecurityTemplate(String template) {
+        String name = template != null ? template.toLowerCase(Locale.ROOT) : "";
+        return SECURITY_TEMPLATES.contains(name) || SENSITIVE_CONTENT.matcher(name).find()
+                || name.matches(".*(?:signup|authentication|verification|activation).*code.*");
     }
 
     public record SendWhatsAppNotificationRequest(
@@ -171,9 +223,12 @@ public class WhatsAppService {
             throw new IllegalArgumentException(String.format("La plantilla '%s' requiere al menos %d parámetros. Recibidos: %d",
                     tplName, templateInfo.expectedParameters(), params.size()));
         }
+        if (params.size() > 32 || params.stream().anyMatch(p -> p == null || p.length() > 1024)) {
+            throw new IllegalArgumentException("Parámetros de comunicación fuera de los límites permitidos");
+        }
 
         // 5. Creación de Registro de Auditoría (HU-17 T07)
-        String payloadSummary = String.format("Plantilla: %s, Tipo: %s, Parámetros: %s", tplName, recipientType, params);
+        String payloadSummary = String.format("Plantilla: %s, Tipo: %s, Parámetros: %d", tplName, recipientType, params.size());
         CommunicationAttempt attempt = new CommunicationAttempt(
                 UUID.randomUUID(),
                 reqId,
@@ -187,39 +242,38 @@ public class WhatsAppService {
                 tplName,
                 payloadSummary
         );
-        attempt = attemptRepository.save(attempt);
+        String language = request.language() != null ? request.language() : templateInfo.language();
+        String serialized = serializePayload(new RetryPayload(ChannelType.WHATSAPP, tplName, language,
+                List.copyOf(params), null, null));
+        // Authentication uses its dedicated, non-persistent controller. Only ordinary
+        // utility content can be replayed; ambiguous codes/credential markers fail closed.
+        if ("UTILITY".equalsIgnoreCase(templateInfo.category()) && !isSecurityTemplate(tplName)
+                && !containsSensitiveVariables(params)) attempt.setRetryPayload(serialized);
+        attempt = attemptRepository.saveAndFlush(attempt);
 
         // 6. Despacho al Proveedor (HU-17 T05)
         WhatsAppSender.WhatsAppSendRequest sendReq = new WhatsAppSender.WhatsAppSendRequest(
                 validatedAddress,
                 tplName,
-                request.language() != null ? request.language() : templateInfo.language(),
+                language,
                 params,
                 recipientType,
                 validatedAddress
         );
 
-        WhatsAppSender.SendResult result = whatsAppSender.send(sendReq);
-
-        if (result.success()) {
-            attempt.setStatus(result.status());
-            attempt.setExternalMessageId(result.externalId());
-            attempt.setSentAt(LocalDateTime.now());
-        } else {
-            attempt.setStatus(CommunicationStatus.FALLIDO);
-            attempt.setErrorMessage(result.errorMessage());
-        }
+        WhatsAppSender.SendResult result = dispatchWhatsApp(sendReq);
+        applyResult(attempt, result);
 
         attempt = attemptRepository.save(attempt);
         return CommunicationResponse.from(attempt);
     }
 
-    @Transactional
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public CommunicationResponse retryAttempt(UUID attemptId) {
         CommunicationAttempt attempt = attemptRepository.findById(attemptId)
                 .orElseThrow(() -> new NoSuchElementException("Intento de comunicación no encontrado"));
 
-        if (attempt.getStatus() != CommunicationStatus.FALLIDO) {
+        if (attempt.getStatus() != CommunicationStatus.FALLIDO || attempt.getDeliveredAt() != null || attempt.getReadAt() != null) {
             throw new IllegalStateException("Solo se permite reintentar comunicaciones en estado FALLIDO. Estado actual: " + attempt.getStatus());
         }
 
@@ -227,33 +281,88 @@ public class WhatsAppService {
             throw new IllegalStateException("Límite máximo de reintentos alcanzado (3 intentos). Requiere revisión manual.");
         }
 
-        attempt.incrementAttemptCount();
-        attempt.setStatus(CommunicationStatus.SOLICITADO);
-
+        RetryPayload payload;
+        try {
+            payload = payloadMapper.readValue(attempt.getRetryPayload(), RetryPayload.class);
+        } catch (Exception invalidPayload) {
+            throw new IllegalStateException("El intento no conserva contenido reintentable. Requiere revisión manual.");
+        }
+        if (payload == null || (payload.channel() != ChannelType.WHATSAPP && payload.channel() != ChannelType.EMAIL)
+                || payload.channel() != attempt.getChannel()
+                || !Objects.equals(payload.templateName(), attempt.getTemplateName())
+                || (payload.channel() == ChannelType.WHATSAPP && (payload.language() == null || payload.parameters() == null))
+                || (payload.channel() == ChannelType.EMAIL && (payload.subject() == null || payload.variables() == null || emailSender == null))) {
+            throw new IllegalStateException("Contenido reintentable incompatible con el canal original.");
+        }
+        if (attemptRepository.claimRetry(attemptId, LocalDateTime.now()) != 1) {
+            throw new IllegalStateException("El intento ya está en curso, confirmado o no admite reintentos.");
+        }
+        int claimedCount = attemptRepository.findById(attemptId).orElseThrow().getAttemptCount();
+        // Work from the immutable snapshot, not a new template/default language.
         String target = attempt.getRecipientAddress() != null ? attempt.getRecipientAddress() : attempt.getRecipient();
         RecipientType type = attempt.getRecipientType() != null ? attempt.getRecipientType() : RecipientType.inferFromAddress(target);
+        WhatsAppSender.SendResult result = payload.channel() == ChannelType.EMAIL
+                ? dispatchEmail(target, payload)
+                : dispatchWhatsApp(new WhatsAppSender.WhatsAppSendRequest(target, payload.templateName(),
+                    payload.language(), payload.parameters(), type, target));
+        applyResult(attempt, result);
+        attemptRepository.finishRetry(attemptId, claimedCount, attempt.getStatus(),
+                attempt.getExternalMessageId(), attempt.getErrorMessage(), attempt.getSentAt(), LocalDateTime.now());
+        return CommunicationResponse.from(attemptRepository.findById(attemptId).orElseThrow());
+    }
 
-        WhatsAppSender.WhatsAppSendRequest sendReq = new WhatsAppSender.WhatsAppSendRequest(
-                target,
-                attempt.getTemplateName(),
-                "es",
-                List.of(),
-                type,
-                target
-        );
-
-        WhatsAppSender.SendResult result = whatsAppSender.send(sendReq);
-
-        if (result.success()) {
-            attempt.setStatus(result.status());
-            attempt.setExternalMessageId(result.externalId());
-            attempt.setSentAt(LocalDateTime.now());
-            attempt.setErrorMessage(null);
-        } else {
-            attempt.setStatus(CommunicationStatus.FALLIDO);
-            attempt.setErrorMessage(result.errorMessage());
+    public CommunicationResponse processEmailRequest(String to, String subject, String template, Map<String, Object> variables) {
+        if (emailSender == null) throw new IllegalStateException("Canal correo no disponible");
+        RetryPayload payload = new RetryPayload(ChannelType.EMAIL, template, null, null, subject,
+                variables != null ? variables : Map.of());
+        String serialized = serializePayload(payload);
+        CommunicationAttempt attempt = new CommunicationAttempt(UUID.randomUUID(), "EMAIL-" + UUID.randomUUID(),
+                ChannelType.EMAIL, to, null, null, null, template, "Correo transaccional; contenido reservado");
+        // Security credentials and expiring codes must be regenerated by their originating workflow.
+        if (!isSecurityTemplate(template)
+                && !containsSensitiveVariables(payload.variables())) {
+            attempt.setRetryPayload(serialized);
         }
+        attempt = attemptRepository.saveAndFlush(attempt);
+        applyResult(attempt, dispatchEmail(to, payload));
+        return CommunicationResponse.from(attemptRepository.saveAndFlush(attempt));
+    }
 
-        return CommunicationResponse.from(attemptRepository.save(attempt));
+    private WhatsAppSender.SendResult dispatchEmail(String to, RetryPayload payload) {
+        try {
+            String id = emailSender.sendEmail(to, payload.subject(), payload.templateName(), payload.variables());
+            if (id == null || id.isBlank()) return unknownResult();
+            return WhatsAppSender.SendResult.success(id, id.startsWith("sim_mail_")
+                    ? CommunicationStatus.DESCONOCIDO : CommunicationStatus.ACEPTADO_PROVEEDOR);
+        } catch (EmailDispatchRejectedException rejected) {
+            return WhatsAppSender.SendResult.failure("El proveedor rechazó el correo.", true);
+        } catch (RuntimeException uncertain) {
+            return unknownResult();
+        }
+    }
+
+    private WhatsAppSender.SendResult dispatchWhatsApp(WhatsAppSender.WhatsAppSendRequest request) {
+        try {
+            WhatsAppSender.SendResult result = whatsAppSender.send(request);
+            return result != null ? result : unknownResult();
+        }
+        catch (RuntimeException uncertain) { return unknownResult(); }
+    }
+
+    private WhatsAppSender.SendResult unknownResult() {
+        return new WhatsAppSender.SendResult(false, null, CommunicationStatus.DESCONOCIDO,
+                "Resultado no confirmado; requiere conciliación antes de volver a enviar.", false);
+    }
+
+    private void applyResult(CommunicationAttempt attempt, WhatsAppSender.SendResult result) {
+        CommunicationStatus status = result.status() != null ? result.status() : CommunicationStatus.DESCONOCIDO;
+        if (result.externalId() != null && (result.externalId().startsWith("wamid.sim_") || result.externalId().startsWith("sim_mail_"))) {
+            status = CommunicationStatus.DESCONOCIDO;
+        }
+        attempt.setStatus(status);
+        attempt.setExternalMessageId(result.externalId());
+        attempt.setErrorMessage(result.errorMessage());
+        attempt.setSentAt(status == CommunicationStatus.ENVIADO || status == CommunicationStatus.ENTREGADO
+                || status == CommunicationStatus.LEIDO ? LocalDateTime.now() : null);
     }
 }
