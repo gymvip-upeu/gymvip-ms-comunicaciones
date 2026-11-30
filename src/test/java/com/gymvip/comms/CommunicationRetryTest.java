@@ -135,9 +135,15 @@ class CommunicationRetryTest {
                 (to, subject, template, variables) -> { throw new EmailDispatchRejectedException("rejected"); });
         var code = service.processEmailRequest("ana@example.test", "Code", "member_signup_code", Map.of("code", "fixture-code"));
         var password = service.processEmailRequest("ana@example.test", "Notice", "notice", Map.of("temporaryPassword", "fixture-password"));
+        var emailChange = service.processEmailRequest("ana@example.test", "Confirm email", "account_email_change", Map.of("code", "012345"));
+        var emailChanged = service.processEmailRequest("ana@example.test", "Email changed", "account_email_changed", Map.of("notice", "updated"));
         assertNull(repository.findById(code.id()).orElseThrow().getRetryPayload());
         assertNull(repository.findById(password.id()).orElseThrow().getRetryPayload());
+        assertNull(repository.findById(emailChange.id()).orElseThrow().getRetryPayload());
+        assertNull(repository.findById(emailChanged.id()).orElseThrow().getRetryPayload());
         assertThrows(IllegalStateException.class, () -> service.retryAttempt(code.id()));
+        assertThrows(IllegalStateException.class, () -> service.retryAttempt(emailChange.id()));
+        assertThrows(IllegalStateException.class, () -> service.retryAttempt(emailChanged.id()));
     }
 
     @Test void oversizedReplayPayloadIsRejectedBeforeDispatch() {

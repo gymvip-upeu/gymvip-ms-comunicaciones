@@ -105,7 +105,7 @@ public class ResendEmailSender implements EmailSender {
     }
 
     String renderContent(String template, Map<String, Object> variables) {
-        if (template != null && java.util.Set.of("account_activation", "company_activation", "company_temporary_password", "member_signup_code", "member_signup_password", "password_reset", "password_changed").contains(template)) {
+        if (template != null && java.util.Set.of("account_activation", "company_activation", "company_temporary_password", "member_signup_code", "member_signup_password", "password_reset", "password_changed", "account_email_change", "account_email_changed").contains(template)) {
             return renderSecurity(template, variables != null ? variables : Map.of());
         }
         StringBuilder sb = new StringBuilder();
@@ -131,7 +131,9 @@ public class ResendEmailSender implements EmailSender {
         boolean companyTemporary = template.equals("company_temporary_password");
         boolean signupCode = template.equals("member_signup_code");
         boolean signupPassword = template.equals("member_signup_password");
-        String heading = signupCode ? "Verifica tu correo" : signupPassword ? "Tu acceso a GYM VIP" : companyActivation || companyTemporary ? "Activa tu acceso empresarial" : template.equals("account_activation")
+        boolean emailChange = template.equals("account_email_change");
+        boolean emailChanged = template.equals("account_email_changed");
+        String heading = emailChange ? "Confirma tu nuevo correo" : emailChanged ? "Tu correo fue actualizado" : signupCode ? "Verifica tu correo" : signupPassword ? "Tu acceso a GYM VIP" : companyActivation || companyTemporary ? "Activa tu acceso empresarial" : template.equals("account_activation")
                 ? "Bienvenido a " + brand
                 : template.equals("password_reset")
                 ? "Restablece tu contraseña"
@@ -141,7 +143,19 @@ public class ResendEmailSender implements EmailSender {
                 .append("</p><h1 style=\"font-size:26px\">")
                 .append(heading)
                 .append("</h1>");
-        if (signupCode) {
+        if (emailChange) {
+            Object rawCode = variables.get("code");
+            if (!(rawCode instanceof String code) || !code.matches("[0-9]{6}")) {
+                throw new IllegalArgumentException("El código de confirmación debe contener seis dígitos.");
+            }
+            html.append("<p>Usa este código en el portal o en la app para confirmar tu nuevo correo de acceso:</p><p><strong>")
+                    .append(escapeHtml(code))
+                    .append("</strong></p><p>El código vence en 10 minutos y solo puede utilizarse una vez.</p>")
+                    .append("<p>Si no solicitaste este cambio, ignora este mensaje. No compartas tu código.</p>");
+        } else if (emailChanged) {
+            html.append("<p>El correo de acceso a tu cuenta GYM VIP fue actualizado.</p>")
+                    .append("<p>Si no solicitaste este cambio, contacta a Recepción o al equipo de soporte para recuperar el acceso.</p>");
+        } else if (signupCode) {
             html.append("<p>Usa este código en la app para verificar tu correo:</p><p><strong>")
                     .append(escapeHtml(String.valueOf(variables.get("code"))))
                     .append("</strong></p><p>El código vence en 10 minutos.</p>");
@@ -175,7 +189,7 @@ public class ResendEmailSender implements EmailSender {
         if (signupCode || signupPassword || companyTemporary) {
             html.append("<p>Si no solicitaste este acceso, ignora este mensaje. Guarda tus códigos y credenciales en privado.</p>");
         }
-        if (!template.equals("password_changed") && !companyTemporary && !signupCode && !signupPassword) {
+        if (!template.equals("password_changed") && !companyTemporary && !signupCode && !signupPassword && !emailChange && !emailChanged) {
             String link = String.valueOf(variables.get("link"));
             var uri = URI.create(link);
             if (!java.util.Set.of("http", "https").contains(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null) {
