@@ -14,6 +14,8 @@ import org.springframework.context.annotation.Primary;
  */
 @Configuration
 public class EmailConfig {
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.core.env.Environment environment = new org.springframework.core.env.StandardEnvironment();
 
     private static final Logger log = LoggerFactory.getLogger(EmailConfig.class);
 
@@ -25,8 +27,9 @@ public class EmailConfig {
             ResendEmailSender resendSender,
             SimulationEmailSender simulationSender
     ) {
-        if ("production".equalsIgnoreCase(emailMode)) {
-            if ("resend".equalsIgnoreCase(provider) && resendSender.isConfigured()) {
+        if (ProductionPolicy.isProduction(emailMode, environment) || !"simulation".equalsIgnoreCase(emailMode)) {
+            if (ProductionPolicy.isProduction(emailMode, environment) && !"simulation".equalsIgnoreCase(emailMode)
+                    && "resend".equalsIgnoreCase(provider) && resendSender.isConfigured()) {
                 log.info("[EMAIL CONFIG] Proveedor activo: RESEND API (Modo Producción)");
                 return resendSender;
             }

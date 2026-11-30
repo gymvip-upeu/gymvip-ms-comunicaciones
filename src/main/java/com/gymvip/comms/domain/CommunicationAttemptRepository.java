@@ -7,6 +7,12 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.stereotype.Repository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import java.time.LocalDateTime;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -19,7 +25,35 @@ public interface CommunicationAttemptRepository extends JpaRepository<Communicat
 
     Optional<CommunicationAttempt> findByRequestId(String requestId);
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Transactional
     Optional<CommunicationAttempt> findByExternalMessageId(String externalMessageId);
+
+    // Commit ownership before contacting an external provider. An interrupted dispatch stays
+    // SOLICITADO and requires reconciliation, rather than being sent a second time blindly.
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Query("""
+            update CommunicationAttempt a set a.status = com.gymvip.comms.domain.CommunicationStatus.SOLICITADO,
+            a.attemptCount = a.attemptCount + 1, a.updatedAt = :now
+            where a.id = :id and a.status = com.gymvip.comms.domain.CommunicationStatus.FALLIDO
+            and a.attemptCount < 3 and a.retryPayload is not null
+            and a.deliveredAt is null and a.readAt is null
+            """)
+    int claimRetry(@Param("id") UUID id, @Param("now") LocalDateTime now);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Query("""
+            update CommunicationAttempt a set a.status = :status, a.externalMessageId = :externalId,
+            a.errorMessage = :error, a.sentAt = :sentAt, a.updatedAt = :now
+            where a.id = :id and a.status = com.gymvip.comms.domain.CommunicationStatus.SOLICITADO
+            and a.attemptCount = :count and a.deliveredAt is null and a.readAt is null
+            """)
+    int finishRetry(@Param("id") UUID id, @Param("count") int count,
+                    @Param("status") CommunicationStatus status, @Param("externalId") String externalId,
+                    @Param("error") String error, @Param("sentAt") LocalDateTime sentAt,
+                    @Param("now") LocalDateTime now);
 
     default Page<CommunicationAttempt> findWithFilters(
             CommunicationStatus status,

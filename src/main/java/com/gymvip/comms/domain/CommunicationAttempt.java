@@ -58,6 +58,10 @@ public class CommunicationAttempt {
     @Column(name = "payload_summary", length = 1000)
     private String payloadSummary;
 
+    // Internal replay envelope; deliberately excluded from public DTOs.
+    @Column(name = "retry_payload", columnDefinition = "text")
+    private String retryPayload;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 30)
     private CommunicationStatus status;
@@ -167,6 +171,8 @@ public class CommunicationAttempt {
     public UUID getMembershipId() { return membershipId; }
     public String getTemplateName() { return templateName; }
     public String getPayloadSummary() { return payloadSummary; }
+    public String getRetryPayload() { return retryPayload; }
+    public void setRetryPayload(String retryPayload) { this.retryPayload = retryPayload; }
     public CommunicationStatus getStatus() { return status; }
     public String getExternalMessageId() { return externalMessageId; }
     public String getErrorMessage() { return errorMessage; }

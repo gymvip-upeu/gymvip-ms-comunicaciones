@@ -14,6 +14,8 @@ import org.springframework.context.annotation.Primary;
  */
 @Configuration
 public class WhatsAppConfig {
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.core.env.Environment environment = new org.springframework.core.env.StandardEnvironment();
 
     private static final Logger log = LoggerFactory.getLogger(WhatsAppConfig.class);
 
@@ -30,11 +32,12 @@ public class WhatsAppConfig {
             log.warn("[WHATSAPP CONFIG] Canal deshabilitado (whatsapp.enabled=false) -> BLOQUEADO");
             return request -> WhatsAppSender.SendResult.failure("Canal WhatsApp desactivado", false);
         }
-        if ("simulation".equalsIgnoreCase(commsMode) || "simulation".equalsIgnoreCase(provider)) {
+        boolean production = ProductionPolicy.isProduction(commsMode, environment);
+        if (!production && "simulation".equalsIgnoreCase(commsMode)) {
             log.info("[WHATSAPP CONFIG] Proveedor activo: SIMULATION ADAPTER (Modo simulación explícito)");
             return simulationSender;
         }
-        if ("production".equalsIgnoreCase(commsMode) && "meta".equalsIgnoreCase(provider)) {
+        if (production && "meta".equalsIgnoreCase(provider) && !"simulation".equalsIgnoreCase(commsMode)) {
             log.info("[WHATSAPP CONFIG] Proveedor activo: META CLOUD API (Modo Producción Estricto - Fallo explícito si faltan credenciales)");
             return metaSender;
         }

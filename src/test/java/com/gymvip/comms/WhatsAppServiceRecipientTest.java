@@ -33,6 +33,7 @@ class WhatsAppServiceRecipientTest {
 
         when(mockRepo.findByRequestId(any())).thenReturn(Optional.empty());
         when(mockRepo.save(any(CommunicationAttempt.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(mockRepo.saveAndFlush(any(CommunicationAttempt.class))).thenAnswer(invocation -> invocation.getArgument(0));
     }
 
     @Test

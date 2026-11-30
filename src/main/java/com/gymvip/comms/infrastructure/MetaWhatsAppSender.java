@@ -143,13 +143,19 @@ public class MetaWhatsAppSender implements WhatsAppSender {
                 var body = response.getBody();
                 List<Map<String, Object>> messages = (List<Map<String, Object>>) body.get("messages");
                 if (messages != null && !messages.isEmpty()) {
-                    String wamid = String.valueOf(messages.get(0).get("id"));
-                    log.info("[META WHATSAPP] Mensaje aceptado por Meta. WAMID: {}", wamid);
-                    return SendResult.success(wamid, CommunicationStatus.ACEPTADO_PROVEEDOR);
+                    Object rawId = messages.get(0).get("id");
+                    if (rawId instanceof String wamid && !wamid.isBlank()) {
+                        log.info("[META WHATSAPP] Mensaje aceptado por Meta. WAMID: {}", wamid);
+                        return SendResult.success(wamid, CommunicationStatus.ACEPTADO_PROVEEDOR);
+                    }
                 }
             }
 
             int statusCode = response.getStatusCode().value();
+            if (response.getStatusCode().is2xxSuccessful() || response.getStatusCode().is5xxServerError()) {
+                return new SendResult(false, null, CommunicationStatus.DESCONOCIDO,
+                        "Meta no confirmó el resultado del envío; requiere conciliación.", false);
+            }
             boolean retryable = statusCode == 429 || (statusCode >= 500 && statusCode < 600);
             String detail = "";
             if (!request.authenticationCode() && response.getBody() instanceof Map<?, ?> bodyMap && bodyMap.containsKey("error")) {
@@ -163,9 +169,9 @@ public class MetaWhatsAppSender implements WhatsAppSender {
             return SendResult.failure(errorMsg, retryable);
 
         } catch (Exception e) {
-            if (request.authenticationCode()) return SendResult.failure("Error de conexión con Meta Cloud API.", true);
-            log.error("[META WHATSAPP] Excepción de red al contactar Meta API: {}", e.getMessage());
-            return SendResult.failure("Error de conexión con Meta Cloud API: " + e.getMessage(), true);
+            log.warn("[META WHATSAPP] Resultado de transporte no confirmado ({})", e.getClass().getSimpleName());
+            return new SendResult(false, null, CommunicationStatus.DESCONOCIDO,
+                    "Resultado de Meta no confirmado; requiere conciliación.", false);
         }
     }
 }

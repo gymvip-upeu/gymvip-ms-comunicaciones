@@ -49,7 +49,7 @@ class WhatsAppServiceTest {
         assertNotNull(response);
         assertEquals(reqId, response.requestId());
         assertEquals("WHATSAPP", response.channel());
-        assertEquals(CommunicationStatus.ENVIADO, response.status());
+        assertEquals(CommunicationStatus.DESCONOCIDO, response.status());
         assertNotNull(response.externalMessageId());
         assertTrue(response.externalMessageId().startsWith("wamid.sim_"));
         assertTrue(response.recipientMasked().contains("****"));

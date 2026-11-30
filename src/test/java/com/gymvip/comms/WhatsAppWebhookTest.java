@@ -126,6 +126,14 @@ class WhatsAppWebhookTest {
 
         CommunicationAttempt updated = repository.findByExternalMessageId(wamid).orElseThrow();
         assertEquals(CommunicationStatus.ENTREGADO, updated.getStatus());
+
+        String lateFailure = metaPayload.replace("delivered", "failed");
+        mockMvc.perform(post("/api/v1/webhooks/whatsapp")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-Hub-Signature-256", calculateHmacSha256(lateFailure, appSecret))
+                        .content(lateFailure))
+                .andExpect(status().isOk());
+        assertEquals(CommunicationStatus.ENTREGADO, repository.findByExternalMessageId(wamid).orElseThrow().getStatus());
     }
 
     @Test
