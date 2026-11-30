@@ -57,7 +57,7 @@ whatsapp:
 email:
   mode: ${EMAIL_MODE:${COMMS_MODE:simulation}} # simulation | production
   provider: ${EMAIL_PROVIDER:simulation} # simulation | resend
-  from: ${EMAIL_FROM:notificaciones@gymvip.pe}
+  from: ${EMAIL_FROM:}
   resend:
     api-key: ${RESEND_API_KEY:}
 

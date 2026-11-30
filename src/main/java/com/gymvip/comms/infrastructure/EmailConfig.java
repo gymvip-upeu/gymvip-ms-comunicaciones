@@ -34,7 +34,7 @@ public class EmailConfig {
                 return resendSender;
             }
             return (to, subject, template, variables) -> {
-                throw new IllegalStateException("Correo real sin configurar. Revisa EMAIL_PROVIDER y RESEND_API_KEY.");
+                throw new IllegalStateException("Correo real sin configurar. Revisa EMAIL_PROVIDER, RESEND_API_KEY y EMAIL_FROM.");
             };
         }
 
