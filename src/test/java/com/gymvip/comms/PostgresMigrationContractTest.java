@@ -14,7 +14,12 @@ class PostgresMigrationContractTest {
     @Autowired JdbcTemplate jdbc;
     @Test void postgresUsesRealMigrationsAndDurableRetryPayload() {
         assertTrue(jdbc.queryForObject("SELECT version()",String.class).startsWith("PostgreSQL"));
-        assertEquals(3,jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history_comms WHERE success AND version IS NOT NULL",Integer.class));
+        assertEquals(4,jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history_comms WHERE success AND version IS NOT NULL",Integer.class));
         assertEquals("text",jdbc.queryForObject("SELECT data_type FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='communication_attempts' AND column_name='retry_payload'",String.class));
+        assertEquals(2,jdbc.queryForObject("""
+                SELECT count(*) FROM information_schema.columns
+                WHERE table_schema=current_schema() AND table_name='communication_attempts'
+                  AND column_name IN ('recipient','recipient_masked') AND character_maximum_length=150
+                """,Integer.class));
     }
 }

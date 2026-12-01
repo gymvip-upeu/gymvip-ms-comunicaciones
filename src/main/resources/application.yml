@@ -57,9 +57,17 @@ whatsapp:
 email:
   mode: ${EMAIL_MODE:${COMMS_MODE:simulation}} # simulation | production
   provider: ${EMAIL_PROVIDER:simulation} # simulation | resend
+  fallback-provider: ${EMAIL_FALLBACK_PROVIDER:none} # none | smtp
   from: ${EMAIL_FROM:}
   resend:
     api-key: ${RESEND_API_KEY:}
+  smtp:
+    host: ${SMTP_HOST:}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    from: ${SMTP_FROM:}
+    tls: ${SMTP_TLS:true}
 
 management:
   endpoints:

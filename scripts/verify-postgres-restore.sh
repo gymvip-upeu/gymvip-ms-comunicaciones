@@ -18,7 +18,7 @@ trap 'echo "Recovery rehearsal failed at line $LINENO; no production database wa
 [[ "$(psql_ci comms_ci 'select current_database()')" == 'comms_ci' ]]
 # Flyway may also record a successful SCHEMA marker without a version.
 # Count versioned migrations, matching PostgresMigrationContractTest.
-[[ "$(psql_ci comms_ci 'select count(*) from comms_ci.flyway_schema_history_comms where success and version is not null')" == '3' ]]
+[[ "$(psql_ci comms_ci 'select count(*) from comms_ci.flyway_schema_history_comms where success and version is not null')" == '4' ]]
 
 # A committed fixture makes an empty or wrong-schema restore fail visibly.
 docker exec -i "$container" psql --no-psqlrc -U comms_ci -d comms_ci -v ON_ERROR_STOP=1 >/dev/null <<'SQL'
@@ -39,11 +39,11 @@ docker exec "$container" pg_restore -U comms_ci -d comms_restore_ci --no-owner -
 restore_seconds="$SECONDS"
 
 [[ "$(psql_ci comms_restore_ci 'select marker from comms_ci.v4_restore_probe where id=1')" == 'synthetic-restore-only' ]]
-[[ "$(psql_ci comms_restore_ci 'select count(*) from comms_ci.flyway_schema_history_comms where success and version is not null')" == '3' ]]
+[[ "$(psql_ci comms_restore_ci 'select count(*) from comms_ci.flyway_schema_history_comms where success and version is not null')" == '4' ]]
 [[ "$(psql_ci comms_restore_ci 'select count(*) from comms_ci.communication_attempts')" == "$before_count" ]]
 [[ "$(psql_ci comms_restore_ci "$digest_sql")" == "$before_digest" ]]
 
 mkdir -p target
-printf '{"state":"APROBADO","scope":"synthetic PostgreSQL communications schema","migrations":3,"restoredRows":%s,"restoreSeconds":%s,"productionRestore":false,"providerBackupVerified":false}\n' \
+printf '{"state":"APROBADO","scope":"synthetic PostgreSQL communications schema","migrations":4,"restoredRows":%s,"restoreSeconds":%s,"productionRestore":false,"providerBackupVerified":false}\n' \
   "$before_count" "$restore_seconds" > target/restore-verification.json
 echo 'Synthetic PostgreSQL recovery verified: migrations, committed probe and communication row digest match.'

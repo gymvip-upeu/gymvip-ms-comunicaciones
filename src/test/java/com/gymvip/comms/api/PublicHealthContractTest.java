@@ -1,7 +1,7 @@
 package com.gymvip.comms.api;
 
 import com.gymvip.comms.infrastructure.MetaWhatsAppSender;
-import com.gymvip.comms.infrastructure.ResendEmailSender;
+import com.gymvip.comms.infrastructure.EmailConfig.EmailRouting;
 import org.junit.jupiter.api.Test;
 
 import java.util.Set;
@@ -14,14 +14,14 @@ class PublicHealthContractTest {
     @Test
     void publicHealthExposesOnlyLivenessWithoutConsultingProviders() {
         var meta = mock(MetaWhatsAppSender.class);
-        var resend = mock(ResendEmailSender.class);
-        var controller = new HealthController("production", true, "meta", "production", "resend", meta, resend);
+        var email = mock(EmailRouting.class);
+        var controller = new HealthController("production", true, "meta", meta, email);
 
         var response = controller.health();
 
         assertEquals(200, response.getStatusCode().value());
         assertEquals(Set.of("service", "status", "timestamp"), response.getBody().keySet());
         assertEquals("UP", response.getBody().get("status"));
-        verifyNoInteractions(meta, resend);
+        verifyNoInteractions(meta, email);
     }
 }

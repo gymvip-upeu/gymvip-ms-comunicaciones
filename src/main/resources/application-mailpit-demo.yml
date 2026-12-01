@@ -1,0 +1,20 @@
+server:
+  address: 127.0.0.1
+
+comms:
+  mode: simulation
+
+whatsapp:
+  enabled: false
+
+email:
+  mode: demo
+  provider: smtp
+  fallback-provider: none
+  smtp:
+    host: 127.0.0.1
+    port: 1025
+    username: ""
+    password: ""
+    from: gymvip-demo@example.test
+    tls: false

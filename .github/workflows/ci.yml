@@ -54,7 +54,7 @@ jobs:
           chmod +x ./mvnw
           ./mvnw test -B
 
-      - name: Verificar PostgreSQL real y Flyway V1 a V3
+      - name: Verificar PostgreSQL real y Flyway V1 a V4
         env:
           CI_POSTGRES: 'true'
           SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/comms_ci
