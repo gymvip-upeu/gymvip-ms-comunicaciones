@@ -1,7 +1,7 @@
 package com.gymvip.comms.api;
 
 import com.gymvip.comms.infrastructure.MetaWhatsAppSender;
-import com.gymvip.comms.infrastructure.ResendEmailSender;
+import com.gymvip.comms.infrastructure.EmailConfig.EmailRouting;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,28 +19,22 @@ public class HealthController {
     private final String mode;
     private final boolean waEnabled;
     private final String waProvider;
-    private final String emailMode;
-    private final String emailProvider;
     private final MetaWhatsAppSender metaSender;
-    private final ResendEmailSender resendSender;
+    private final EmailRouting emailRouting;
 
     @org.springframework.beans.factory.annotation.Autowired
     public HealthController(
             @Value("${comms.mode:simulation}") String mode,
             @Value("${whatsapp.enabled:true}") boolean waEnabled,
             @Value("${whatsapp.provider:meta}") String waProvider,
-            @Value("${email.mode:${comms.mode:simulation}}") String emailMode,
-            @Value("${email.provider:simulation}") String emailProvider,
             MetaWhatsAppSender metaSender,
-            ResendEmailSender resendSender
+            EmailRouting emailRouting
     ) {
         this.mode = mode;
         this.waEnabled = waEnabled;
         this.waProvider = waProvider;
-        this.emailMode = emailMode;
-        this.emailProvider = emailProvider;
         this.metaSender = metaSender;
-        this.resendSender = resendSender;
+        this.emailRouting = emailRouting;
     }
 
     @RequestMapping(value = "/", method = {RequestMethod.GET, RequestMethod.HEAD})
@@ -68,11 +62,6 @@ public class HealthController {
         boolean waReal = "production".equalsIgnoreCase(mode) && "meta".equalsIgnoreCase(waProvider) && waConfigured;
         String waStatus = !waEnabled ? "DISABLED" : waSim ? "SIMULATION" : waReal ? "CONFIGURED_REAL" : "UNCONFIGURED";
 
-        boolean emailSim = "simulation".equalsIgnoreCase(emailMode) || "simulation".equalsIgnoreCase(emailProvider);
-        boolean emailConfigured = resendSender.isConfigured();
-        boolean emailReal = "production".equalsIgnoreCase(emailMode) && "resend".equalsIgnoreCase(emailProvider) && emailConfigured;
-        String emailStatus = emailSim ? "SIMULATION" : emailReal ? "CONFIGURED_REAL" : "UNCONFIGURED";
-
         return ResponseEntity.ok(Map.of(
                 "service", "gymvip-comunicaciones",
                 "timestamp", Instant.now().toString(),
@@ -86,14 +75,7 @@ public class HealthController {
                                 "connectionVerified", false,
                                 "effectiveMode", !waEnabled ? "DISABLED" : waReal ? "REAL" : waSim ? "SIMULATION" : "BLOCKED"
                         ),
-                        "email", Map.of(
-                                "channel", "EMAIL",
-                                "enabled", true,
-                                "status", emailStatus,
-                                "provider", "resend".equalsIgnoreCase(emailProvider) ? "Resend API" : "Simulación",
-                                "configurationComplete", emailConfigured,
-                                "effectiveMode", emailReal ? "REAL" : emailSim ? "SIMULATION" : "BLOCKED"
-                        ),
+                        "email", emailRouting.channelStatus(),
                         "push", Map.of(
                                 "channel", "PUSH",
                                 "status", "MANAGED_BY_CORE",

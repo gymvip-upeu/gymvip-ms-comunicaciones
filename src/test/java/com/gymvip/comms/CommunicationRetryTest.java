@@ -146,6 +146,56 @@ class CommunicationRetryTest {
         assertThrows(IllegalStateException.class, () -> service.retryAttempt(emailChanged.id()));
     }
 
+    @Test void repeatedEmailChangeDispatchUsesTheSameReceiptWithoutSendingAgain() {
+        var calls = new AtomicInteger();
+        var service = new WhatsAppService(r -> fail("wrong channel"), repository,
+                (to, subject, template, variables) -> "provider-" + calls.incrementAndGet());
+        var variables = Map.<String,Object>of("code", "012345", "idempotencyKey", UUID.randomUUID().toString());
+        var first = service.processEmailRequest("qa@example.test", "Confirm email", "account_email_change", variables);
+        var replay = service.processEmailRequest("qa@example.test", "Confirm email", "account_email_change", variables);
+        assertEquals(first.id(), replay.id());
+        assertEquals(1, calls.get());
+        assertThrows(IllegalArgumentException.class, () -> service.processEmailRequest(
+                "another@example.test", "Confirm email", "account_email_change", variables));
+        assertEquals(1, calls.get());
+    }
+
+    @Test void concurrentEmailChangeCannotUseAnotherTransportWhileDispatchIsPending() throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var calls = new AtomicInteger();
+        var service = new WhatsAppService(r -> fail("wrong channel"), repository,
+                (to, subject, template, variables) -> {
+                    calls.incrementAndGet();
+                    entered.countDown();
+                    try {
+                        assertTrue(release.await(10, TimeUnit.SECONDS));
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException("Test interrupted.");
+                    }
+                    return "provider-receipt";
+                });
+        var variables = Map.<String,Object>of("code", "012345", "idempotencyKey", UUID.randomUUID().toString());
+        try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            var submission = executor.submit(() ->
+                    service.processEmailRequest("qa@example.test", "Confirm email", "account_email_change", variables));
+            try {
+                assertTrue(entered.await(10, TimeUnit.SECONDS));
+                var pending = service.processEmailRequest("qa@example.test", "Confirm email", "account_email_change", variables);
+                assertEquals(CommunicationStatus.SOLICITADO, pending.status());
+                assertNull(pending.externalMessageId());
+                release.countDown();
+                var accepted = submission.get(10, TimeUnit.SECONDS);
+                assertEquals(pending.id(), accepted.id());
+                assertEquals(CommunicationStatus.ACEPTADO_PROVEEDOR, accepted.status());
+                assertEquals(1, calls.get());
+            } finally {
+                release.countDown();
+            }
+        }
+    }
+
     @Test void oversizedReplayPayloadIsRejectedBeforeDispatch() {
         var service = new WhatsAppService(r -> fail("oversized content dispatched"), repository,
                 (to, subject, template, variables) -> fail("oversized content dispatched"));

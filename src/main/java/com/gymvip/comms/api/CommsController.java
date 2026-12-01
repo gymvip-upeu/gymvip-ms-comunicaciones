@@ -1,6 +1,7 @@
 package com.gymvip.comms.api;
 
 import com.gymvip.comms.domain.EmailSender;
+import com.gymvip.comms.domain.CommunicationStatus;
 import com.gymvip.comms.domain.RecipientType;
 import com.gymvip.comms.domain.WhatsAppService;
 import jakarta.validation.Valid;
@@ -25,11 +26,14 @@ public class CommsController {
     }
 
     public record SendEmailRequest(
-            @NotBlank(message = "Destinatario obligatorio") @jakarta.validation.constraints.Email String to,
+            @NotBlank(message = "Destinatario obligatorio") @jakarta.validation.constraints.Email
+            @jakarta.validation.constraints.Size(max = 150) String to,
             @NotBlank(message = "Asunto obligatorio") String subject,
             String template,
             Map<String, Object> variables
-    ) {}
+    ) {
+        @Override public String toString() { return "SendEmailRequest[datos privados omitidos]"; }
+    }
 
     public record SendWhatsAppMessageRequest(
             String requestId,
@@ -63,20 +67,24 @@ public class CommsController {
     @PostMapping("/email")
     public ResponseEntity<?> sendEmail(@Valid @RequestBody SendEmailRequest request) {
         try {
-        var result = whatsAppService.processEmailRequest(request.to(), request.subject(), request.template(), request.variables());
-        String deliveryId = result.externalMessageId();
-        if (deliveryId == null) {
-            return ResponseEntity.status(502).body(Map.of("status", result.status().name(),
-                    "message", "No se confirmó la aceptación del correo.", "id", result.id()));
-        }
-        return ResponseEntity.ok(Map.of(
-                "status", deliveryId.startsWith("sim_mail_") ? "SIMULATED_DISPATCHED" : "ACEPTADO_PROVEEDOR",
-                "deliveryId", deliveryId,
-                "recipient", request.to(),
-                "id", result.id()
-        ));
+            var result = whatsAppService.processEmailRequest(request.to(), request.subject(), request.template(), request.variables());
+            String deliveryId = result.externalMessageId();
+            boolean simulated = deliveryId != null && deliveryId.startsWith("sim_mail_");
+            if (!simulated && (deliveryId == null || result.status() != CommunicationStatus.ACEPTADO_PROVEEDOR)) {
+                return ResponseEntity.status(502).body(Map.of("status", result.status().name(),
+                        "message", "No se confirmó la aceptación del correo.", "id", result.id()));
+            }
+            return ResponseEntity.ok(Map.of(
+                    "status", simulated ? "SIMULATED_DISPATCHED" : "ACEPTADO_PROVEEDOR",
+                    "deliveryId", deliveryId,
+                    "recipient", request.to(),
+                    "id", result.id()
+            ));
         } catch (IllegalArgumentException invalid) {
-            return ResponseEntity.badRequest().body(Map.of("error", invalid.getMessage()));
+            return ResponseEntity.badRequest().body(Map.of("error", "Solicitud de correo no válida."));
+        } catch (RuntimeException uncertain) {
+            return ResponseEntity.status(502).body(Map.of("status", "DESCONOCIDO",
+                    "message", "No se pudo confirmar el estado del envío."));
         }
     }
 

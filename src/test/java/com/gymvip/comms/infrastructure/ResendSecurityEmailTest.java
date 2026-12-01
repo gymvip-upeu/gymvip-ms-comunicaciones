@@ -143,8 +143,10 @@ class ResendSecurityEmailTest {
         var sender = config.primaryEmailSender(
                 "production",
                 "resend",
+                "none",
                 new ResendEmailSender("", "test@example.test"),
-                new SimulationEmailSender()
+                new SimulationEmailSender(),
+                null
         );
         assertThrows(IllegalStateException.class, () ->
                 sender.sendEmail("qa@example.test", "Test", "password_changed", Map.of()));

@@ -34,13 +34,13 @@ public class CommunicationAttempt {
     @Column(name = "recipient_type", length = 30)
     private RecipientType recipientType = RecipientType.PHONE_NUMBER;
 
-    @Column(name = "recipient", nullable = false, length = 120)
+    @Column(name = "recipient", nullable = false, length = 150)
     private String recipient;
 
     @Column(name = "recipient_address", length = 160)
     private String recipientAddress;
 
-    @Column(name = "recipient_masked", nullable = false, length = 120)
+    @Column(name = "recipient_masked", nullable = false, length = 150)
     private String recipientMasked;
 
     @Column(name = "client_id")

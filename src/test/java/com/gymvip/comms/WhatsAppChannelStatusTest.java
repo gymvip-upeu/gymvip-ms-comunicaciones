@@ -2,7 +2,9 @@ package com.gymvip.comms;
 
 import com.gymvip.comms.api.HealthController;
 import com.gymvip.comms.infrastructure.MetaWhatsAppSender;
+import com.gymvip.comms.infrastructure.EmailConfig;
 import com.gymvip.comms.infrastructure.ResendEmailSender;
+import com.gymvip.comms.infrastructure.SimulationEmailSender;
 import com.gymvip.comms.infrastructure.SimulationWhatsAppSender;
 import com.gymvip.comms.infrastructure.WhatsAppConfig;
 import com.gymvip.comms.infrastructure.security.ServiceKeyAuthFilter;
@@ -24,13 +26,14 @@ class WhatsAppChannelStatusTest {
         return new MetaWhatsAppSender(id, token, "v20.0", simulation);
     }
 
-    private ResendEmailSender resend() {
-        return new ResendEmailSender("", "notificaciones@gymvip.pe");
+    private EmailConfig.EmailRouting email() {
+        return new EmailConfig().primaryEmailSender("simulation", "simulation", "none",
+                new ResendEmailSender("", "notificaciones@gymvip.pe"), new SimulationEmailSender(), null);
     }
 
     @SuppressWarnings("unchecked")
     private Map<String, Object> report(boolean enabled, String mode, String provider, MetaWhatsAppSender sender) {
-        HealthController controller = new HealthController(mode, enabled, provider, "simulation", "simulation", sender, resend());
+        HealthController controller = new HealthController(mode, enabled, provider, sender, email());
         Map<String, Object> body = controller.channelsStatus().getBody();
         assertNotNull(body);
         return (Map<String, Object>) ((Map<?, ?>) body.get("channels")).get("whatsapp");
@@ -70,7 +73,7 @@ class WhatsAppChannelStatusTest {
 
     @Test
     void reportRequiresInternalServiceKeyAndReportsChannels() throws Exception {
-        HealthController controller = new HealthController("simulation", true, "meta", "simulation", "simulation", meta("", ""), resend());
+        HealthController controller = new HealthController("simulation", true, "meta", meta("", ""), email());
         var mvc = MockMvcBuilders.standaloneSetup(controller)
                 .addFilters(new ServiceKeyAuthFilter("shared-private-test-key", "simulation"))
                 .build();

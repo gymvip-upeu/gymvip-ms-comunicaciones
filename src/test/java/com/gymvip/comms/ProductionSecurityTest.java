@@ -86,7 +86,7 @@ class ProductionSecurityTest {
         verifyNoInteractions(simulationWhatsApp);
         var emailConfig = new EmailConfig();
         var simulationEmail = mock(SimulationEmailSender.class);
-        var email = emailConfig.primaryEmailSender("prod", "simulation", mock(ResendEmailSender.class), simulationEmail);
+        var email = emailConfig.primaryEmailSender("prod", "simulation", "none", mock(ResendEmailSender.class), simulationEmail, null);
         assertThrows(IllegalStateException.class, () -> email.sendEmail("ana@example.test", "Notice", "notice", java.util.Map.of()));
         verifyNoInteractions(simulationEmail);
     }

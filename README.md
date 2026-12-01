@@ -74,7 +74,7 @@ gymvip-comunicaciones/
     │   │   └── service/         # Orquestación de mensajería
     │   └── resources/
     │       ├── application.properties      # Configuración de canales
-    │       └── db/migration/               # Migraciones Flyway del esquema comms
+    │       └── db/migration/               # Migraciones Flyway V1–V4 del esquema comms
     └── test/                    # Pruebas unitarias de adaptadores y webhook
 ```
 
@@ -236,3 +236,9 @@ Para una prueba interna puede usarse `EMAIL_FROM=onboarding@resend.dev`, solo ha
 Después de modificar Environment en Render, aplicar el cambio y desplegar/reiniciar Comunicaciones. La configuración local `.env` no reemplaza esa acción. El perfil del usuario solo cambia su correo tras reautenticación y verificación; un correo de prueba no modifica cuentas.
 
 Regresión: ResendSenderConfigurationTest cubre remitentes de ejemplo, formato/cabeceras, ausencia de remitente/clave y el modo de prueba. No realiza envíos. Ver guía operativa central en `../documentos/auditoria-evolucion-gymvip/08-decisiones-plan-maestro/CIERRE_OPERATIVO_INTEGRACIONES_Y_DIRECTORIO.md`.
+
+## Piloto Azure V4 — preparación del 01/12/2026
+
+`azure-pilot-images.yml` prepara únicamente la imagen de este servicio mediante workflow_dispatch, SHA completo incluido en develop y CI aprobado. Publicación deshabilitada por defecto; no se ejecutó. La aplicación existente gymvip-comms-pilot conserva ingress interno y modo simulación. No se modifica el webhook Meta de Render.
+
+El workflow central runtime de backend prepara la actualización de una sola app existente por digest. OIDC de este repositorio/entorno y RBAC deben revisarse antes de habilitarlo; no se crearon federaciones ni roles nuevos. Las nueve guías centrales están en `../documentos/GYM-VIP-V4/AZURE/`. Un health UP no acredita autenticación ni entrega.

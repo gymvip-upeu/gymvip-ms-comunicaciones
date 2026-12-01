@@ -39,7 +39,7 @@ class EmailSenderTest {
         SimulationEmailSender simSender = new SimulationEmailSender();
         ResendEmailSender resendSender = new ResendEmailSender("", "notificaciones@gymvip.pe");
 
-        EmailSender selected = config.primaryEmailSender("simulation", "resend", resendSender, simSender);
+        EmailSender selected = config.primaryEmailSender("simulation", "resend", "none", resendSender, simSender, null).delegate();
         assertTrue(selected instanceof SimulationEmailSender);
     }
 
@@ -50,7 +50,7 @@ class EmailSenderTest {
         SimulationEmailSender simSender = new SimulationEmailSender();
         ResendEmailSender resendSender = new ResendEmailSender("re_test_dummy_key_12345", "notificaciones@gymvip.pe");
 
-        EmailSender selected = config.primaryEmailSender("production", "resend", resendSender, simSender);
+        EmailSender selected = config.primaryEmailSender("production", "resend", "none", resendSender, simSender, null).delegate();
         assertTrue(selected instanceof ResendEmailSender);
     }
 }
