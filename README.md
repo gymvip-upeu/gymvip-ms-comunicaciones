@@ -74,7 +74,7 @@ gymvip-comunicaciones/
     │   │   └── service/         # Orquestación de mensajería
     │   └── resources/
     │       ├── application.properties      # Configuración de canales
-    │       └── db/migration/               # Migraciones Flyway del esquema comms
+    │       └── db/migration/               # Migraciones Flyway V1–V4 del esquema comms
     └── test/                    # Pruebas unitarias de adaptadores y webhook
 ```
 
