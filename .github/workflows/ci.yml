@@ -74,6 +74,11 @@ jobs:
           WHATSAPP_APP_SECRET: test-app-secret-12345
         run: ./mvnw test -B
 
+      - name: Probar backup y restauracion aislada PostgreSQL
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: bash scripts/verify-postgres-restore.sh
+
       - name: Empaquetar Microservicio
         run: ./mvnw package -DskipTests -B
 
@@ -82,4 +87,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: comms-surefire-reports
-          path: target/surefire-reports/
+          path: |
+            target/surefire-reports/
+            target/restore-verification.json
