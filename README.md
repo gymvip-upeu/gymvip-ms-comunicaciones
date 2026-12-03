@@ -14,16 +14,49 @@ Microservicio interno que desacopla el despacho de mensajes del núcleo transacc
 
 Java 21 y Spring Boot 3.5.16, declarados en `pom.xml`. `api/` agrupa endpoints, `domain/` integra hoy reglas, orquestación y contratos de persistencia, e `infrastructure/` contiene adaptadores y protección de transporte. El código actual conserva dependencias de Spring/JPA en el dominio. La separación Clean completa forma parte de la fase de evolución.
 
+Los intentos se persisten mediante JPA y PostgreSQL, con Flyway V1–V4 y tabla de historial propia `flyway_schema_history_comms`. La configuración normal valida el esquema con Hibernate. El puerto predeterminado es `8085` y `COMMS_MODE` parte de `simulation`; el correo admite una selección independiente mediante `EMAIL_MODE`.
+
+## Contrato interno y estados
+
+| Ruta | Función |
+| --- | --- |
+| `POST /api/v1/messages/email` y `/api/v1/messages/whatsapp` | Registrar y procesar el despacho por canal. |
+| `GET /api/v1/messages/templates` y `POST /api/v1/messages/templates/preview` | Catálogo y vista previa de plantillas WhatsApp. |
+| `GET /api/v1/communications` y `GET /api/v1/communications/{id}` | Consulta de intentos; listado paginado con un máximo de 100 registros por página. |
+| `POST /api/v1/communications/{id}/retry` | Reintento sujeto a las reglas y al contenido persistido del intento. |
+| `POST /api/v1/messages/whatsapp/signup-code` | Código de autenticación mediante plantilla configurada; exige aceptación real del proveedor. |
+| `GET /api/v1/channels/status` | Estado de configuración de los canales. |
+| `GET /api/v1/health` y `/health` | Salud pública del servicio. |
+| `GET` y `POST /api/v1/webhooks/whatsapp` | Verificación de suscripción y recepción de eventos de Meta. |
+
+Las rutas internas requieren `X-Service-Key`, resuelto desde `COMMS_SERVICE_TOKEN`. El backend principal es responsable de autorizar al usuario y delimitar empresa y sede antes de invocar el servicio. La clave compartida permanece en servidores. Los webhooks tienen su propia verificación y firma HMAC; el modo de producción rechaza configuraciones de seguridad ausentes o de ejemplo. Prometheus, cuando está expuesto, usa un token independiente.
+
+El ciclo distingue `SOLICITADO`, `ACEPTADO_PROVEEDOR`, `ENVIADO`, `ENTREGADO`, `LEIDO`, `FALLIDO` y `DESCONOCIDO`. Una respuesta simulada, una credencial configurada, salud `UP` o aceptación del proveedor requieren evidencias distintas de la entrega al destinatario. El estado `DESCONOCIDO` conserva la incertidumbre del despacho.
+
 ## Probar
 
 ```powershell
 .\mvnw.cmd test
-.\mvnw.cmd package
+.\mvnw.cmd package -DskipTests
 ```
 
 Consulta `src/main/resources/application.yml` y `application-mailpit-demo.yml` para perfiles y parámetros. Configura `COMMS_MODE`, la autenticación entre servicios y credenciales de proveedores por el mecanismo privado del entorno. Separa perfiles de prueba y entrega externa. La suscripción del proveedor, CORS, secreto de firma y cuotas se validan en su entorno autorizado. Los logs de pruebas solo usan destinatarios sintéticos.
 
 La integración con Azure está en las plantillas del backend y los operadores de imagen del microservicio. Verifica el digest, el estado del servicio interno y el resultado por canal por separado.
+
+| Verificación disponible | Alcance |
+| --- | --- |
+| Suite predeterminada | H2 en memoria y simulación: destinatarios, estados, reintentos, firma de webhook, filtros de acceso y adaptadores con respuestas controladas. |
+| Paso PostgreSQL de CI | `CI_POSTGRES=true`, migraciones Flyway V1–V4 y contratos de persistencia mediante `PostgresMigrationContractTest`. H2 no sustituye esta comprobación. |
+| Restauración aislada de CI | `scripts/verify-postgres-restore.sh` comprueba backup/restauración en la base efímera del workflow. |
+| Empaquetado | JAR y preparación de imagen; una imagen construida no acredita un despliegue. |
+
+## Pendientes y evidencia de entrega
+
+- Completar la separación de reglas, persistencia y transporte prevista para la evolución Clean.
+- Validar autorización, remitentes, plantillas, cuotas y entrega de cada proveedor con destinatarios autorizados. Conservar evidencia saneada del intento y del evento correspondiente.
+- Verificar cada entorno publicado contra su SHA y digest, sus migraciones y el acceso interno. La preparación de Azure y los workflows de imagen no acreditan aprovisionamiento ni publicación nuevos.
+- Consultar los resultados de CI del HEAD que se vaya a integrar. Los comandos y pruebas descritos aquí son procedimientos y contratos existentes; una modificación de este README no constituye una nueva ejecución ni una nueva entrega por canal.
 
 ## Ecosistema y ramas
 
