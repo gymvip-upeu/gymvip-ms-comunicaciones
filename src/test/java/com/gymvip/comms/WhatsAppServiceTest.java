@@ -25,7 +25,7 @@ class WhatsAppServiceTest {
     void setUp() {
         attemptRepository.deleteAll();
         SimulationWhatsAppSender sender = new SimulationWhatsAppSender();
-        whatsAppService = new WhatsAppService(sender, attemptRepository);
+        whatsAppService = new WhatsAppService(sender, attemptRepository, null, new com.gymvip.comms.infrastructure.JacksonRetryPayloadCodec());
     }
 
     @Test

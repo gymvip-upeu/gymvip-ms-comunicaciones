@@ -29,7 +29,7 @@ class WhatsAppServiceRecipientTest {
     void setUp() {
         mockSender = mock(WhatsAppSender.class);
         mockRepo = mock(CommunicationAttemptRepository.class);
-        service = new WhatsAppService(mockSender, mockRepo);
+        service = new WhatsAppService(mockSender, mockRepo, null, new com.gymvip.comms.infrastructure.JacksonRetryPayloadCodec());
 
         when(mockRepo.findByRequestId(any())).thenReturn(Optional.empty());
         when(mockRepo.save(any(CommunicationAttempt.class))).thenAnswer(invocation -> invocation.getArgument(0));
