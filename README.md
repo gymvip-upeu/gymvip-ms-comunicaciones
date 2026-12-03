@@ -14,6 +14,10 @@ Microservicio interno que desacopla el despacho de mensajes del núcleo transacc
 
 Java 21 y Spring Boot 3.5.16, declarados en `pom.xml`. `api/` agrupa endpoints, `domain/` integra hoy reglas, orquestación y contratos de persistencia, e `infrastructure/` contiene adaptadores y protección de transporte. El código actual conserva dependencias de Spring/JPA en el dominio. La separación Clean completa forma parte de la fase de evolución.
 
+El corte Clean de reintentos separa el modelo `RetryPayload` y el puerto puro `RetryPayloadCodec` de `JacksonRetryPayloadCodec`, su adaptador en `infrastructure/`. `WhatsAppService` recibe el puerto por constructor y conserva las decisiones de canal, contenido sensible, límite de 16 KiB y presupuesto de intentos. El adaptador conserva la configuración de Jackson y los campos del JSON persistido; el corte mantiene los contratos HTTP y las migraciones actuales.
+
+`RetryCodecArchitectureTest` comprueba bytecode, tipos del puerto e inyección para impedir que el servicio vuelva a depender de Jackson o de su adaptador concreto. Las pruebas del codec leen snapshots históricos de ambos canales y las de reintento ejercitan el ruteo y la persistencia con H2. Queda pendiente separar de `domain/` la orquestación con Spring, las transacciones, la entidad JPA y `CommunicationAttemptRepository`; este corte acredita únicamente la frontera del codec.
+
 Los intentos se persisten mediante JPA y PostgreSQL, con Flyway V1–V4 y tabla de historial propia `flyway_schema_history_comms`. La configuración normal valida el esquema con Hibernate. El puerto predeterminado es `8085` y `COMMS_MODE` parte de `simulation`; el correo admite una selección independiente mediante `EMAIL_MODE`.
 
 ## Contrato interno y estados
