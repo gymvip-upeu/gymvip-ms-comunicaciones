@@ -22,13 +22,13 @@ import static org.mockito.Mockito.*;
 class WhatsAppServiceRecipientTest {
 
     private WhatsAppSender mockSender;
-    private CommunicationAttemptRepository mockRepo;
+    private CommunicationAttemptStore mockRepo;
     private WhatsAppService service;
 
     @BeforeEach
     void setUp() {
         mockSender = mock(WhatsAppSender.class);
-        mockRepo = mock(CommunicationAttemptRepository.class);
+        mockRepo = mock(CommunicationAttemptStore.class);
         service = new WhatsAppService(mockSender, mockRepo, null, new com.gymvip.comms.infrastructure.JacksonRetryPayloadCodec());
 
         when(mockRepo.findByRequestId(any())).thenReturn(Optional.empty());

@@ -1,6 +1,8 @@
 package com.gymvip.comms;
 
 import com.gymvip.comms.domain.*;
+import com.gymvip.comms.infrastructure.CommunicationAttemptRepository;
+import com.gymvip.comms.infrastructure.JpaCommunicationAttemptStore;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -23,7 +25,7 @@ class CommunicationRetryTest {
         return newService(sender,repository,null);
     }
     private WhatsAppService newService(WhatsAppSender sender,CommunicationAttemptRepository repository,EmailSender emailSender) {
-        return new WhatsAppService(sender,repository,emailSender,payloadCodec);
+        return new WhatsAppService(sender,new JpaCommunicationAttemptStore(repository),emailSender,payloadCodec);
     }
     @Autowired com.gymvip.comms.api.WhatsAppWebhookController webhook;
     @org.springframework.beans.factory.annotation.Value("${whatsapp.app-secret}") String webhookSecret;

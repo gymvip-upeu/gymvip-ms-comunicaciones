@@ -31,12 +31,12 @@ public class WhatsAppService {
             "account_email_change", "account_email_changed");
 
     private final WhatsAppSender whatsAppSender;
-    private final CommunicationAttemptRepository attemptRepository;
+    private final CommunicationAttemptStore attemptRepository;
     private final EmailSender emailSender;
     private final RetryPayloadCodec payloadCodec;
 
     @Autowired
-    public WhatsAppService(WhatsAppSender whatsAppSender, CommunicationAttemptRepository attemptRepository,
+    public WhatsAppService(WhatsAppSender whatsAppSender, CommunicationAttemptStore attemptRepository,
                            EmailSender emailSender,RetryPayloadCodec payloadCodec) {
         this.whatsAppSender = whatsAppSender;
         this.attemptRepository = attemptRepository;
@@ -327,7 +327,7 @@ public class WhatsAppService {
         try {
             // The unique request ID commits the claim before either provider can accept the message.
             attempt = attemptRepository.saveAndFlush(attempt);
-        } catch (org.springframework.dao.DataIntegrityViolationException conflict) {
+        } catch (AttemptReservationConflictException conflict) {
             if (requestId != null) {
                 var existing = attemptRepository.findByRequestId(requestId);
                 if (existing.isPresent()) return existingEmail(existing.get(), to, template);

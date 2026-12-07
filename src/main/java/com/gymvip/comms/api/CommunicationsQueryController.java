@@ -1,6 +1,7 @@
 package com.gymvip.comms.api;
 
 import com.gymvip.comms.domain.*;
+import com.gymvip.comms.infrastructure.CommunicationAttemptRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.ResponseEntity;

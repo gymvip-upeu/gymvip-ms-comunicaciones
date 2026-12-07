@@ -2,7 +2,7 @@ package com.gymvip.comms;
 
 import com.gymvip.comms.domain.ChannelType;
 import com.gymvip.comms.domain.CommunicationAttempt;
-import com.gymvip.comms.domain.CommunicationAttemptRepository;
+import com.gymvip.comms.infrastructure.CommunicationAttemptRepository;
 import com.gymvip.comms.domain.CommunicationStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

@@ -1,4 +1,8 @@
-package com.gymvip.comms.domain;
+package com.gymvip.comms.infrastructure;
+
+import com.gymvip.comms.domain.ChannelType;
+import com.gymvip.comms.domain.CommunicationAttempt;
+import com.gymvip.comms.domain.CommunicationStatus;
 
 import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.domain.Page;
