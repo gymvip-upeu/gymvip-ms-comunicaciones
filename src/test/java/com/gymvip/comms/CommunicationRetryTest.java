@@ -1,6 +1,8 @@
 package com.gymvip.comms;
 
 import com.gymvip.comms.domain.*;
+import com.gymvip.comms.infrastructure.CommunicationAttemptRepository;
+import com.gymvip.comms.infrastructure.JpaCommunicationAttemptStore;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -17,6 +19,14 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 class CommunicationRetryTest {
     @Autowired CommunicationAttemptRepository repository;
+    @Autowired RetryPayloadCodec payloadCodec;
+
+    private WhatsAppService newService(WhatsAppSender sender,CommunicationAttemptRepository repository) {
+        return newService(sender,repository,null);
+    }
+    private WhatsAppService newService(WhatsAppSender sender,CommunicationAttemptRepository repository,EmailSender emailSender) {
+        return new WhatsAppService(sender,new JpaCommunicationAttemptStore(repository),emailSender,payloadCodec);
+    }
     @Autowired com.gymvip.comms.api.WhatsAppWebhookController webhook;
     @org.springframework.beans.factory.annotation.Value("${whatsapp.app-secret}") String webhookSecret;
 
@@ -29,7 +39,7 @@ class CommunicationRetryTest {
     @Test void retriesOriginalWhatsAppLanguageAndParameters() {
         AtomicReference<WhatsAppSender.WhatsAppSendRequest> retried = new AtomicReference<>();
         AtomicInteger sends = new AtomicInteger();
-        WhatsAppService service = new WhatsAppService(r -> {
+        WhatsAppService service = newService(r -> {
             retried.set(r);
             return sends.incrementAndGet() == 1 ? WhatsAppSender.SendResult.failure("unavailable", true)
                     : WhatsAppSender.SendResult.success("accepted", CommunicationStatus.ACEPTADO_PROVEEDOR);
@@ -47,7 +57,7 @@ class CommunicationRetryTest {
 
     @Test void legacyEmailWithoutPayloadNeverGoesToWhatsApp() {
         AtomicInteger sends = new AtomicInteger();
-        WhatsAppService service = new WhatsAppService(r -> {
+        WhatsAppService service = newService(r -> {
             sends.incrementAndGet();
             return WhatsAppSender.SendResult.success("wrong-channel", CommunicationStatus.ENVIADO);
         }, repository);
@@ -58,6 +68,26 @@ class CommunicationRetryTest {
         assertThrows(IllegalStateException.class, () -> service.retryAttempt(legacy.getId()));
         assertEquals(0, sends.get());
         assertEquals(1, repository.findById(legacy.getId()).orElseThrow().getAttemptCount());
+    }
+
+    @Test void persistedLegacyEmailJsonStillRoutesToEmailWithItsOriginalContent() {
+        var legacy=new CommunicationAttempt(UUID.randomUUID(),"legacy-json-"+UUID.randomUUID(),
+                ChannelType.EMAIL,"synthetic@example.test",null,"Synthetic",null,"notice","Legacy fixture");
+        legacy.setStatus(CommunicationStatus.FALLIDO);
+        legacy.setRetryPayload("""
+                {"channel":"EMAIL","templateName":"notice","language":null,"parameters":null,
+                 "subject":"Original subject","variables":{"name":"Synthetic"}}
+                """);
+        repository.saveAndFlush(legacy);
+        var service=newService(request->fail("Email snapshot routed to WhatsApp"),repository,
+                (to,subject,template,variables)->{
+                    assertEquals("synthetic@example.test",to);assertEquals("Original subject",subject);
+                    assertEquals("notice",template);assertEquals(Map.of("name","Synthetic"),variables);
+                    return "legacy-provider-receipt";
+                });
+        var result=service.retryAttempt(legacy.getId());
+        assertEquals("EMAIL",result.channel());assertEquals(2,result.attemptCount());
+        assertEquals(CommunicationStatus.ACEPTADO_PROVEEDOR,result.status());assertNull(result.sentAt());
     }
 
     @Test void retriesEmailWithOriginalSubjectTemplateAndVariables() {
@@ -71,7 +101,7 @@ class CommunicationRetryTest {
             if (calls.incrementAndGet() == 1) throw new EmailDispatchRejectedException("rejected");
             return "mail-accepted";
         };
-        WhatsAppService service = new WhatsAppService(r -> fail("email must not use WhatsApp"), repository, sender);
+        WhatsAppService service = newService(r -> fail("email must not use WhatsApp"), repository, sender);
         var first = service.processEmailRequest("ana@example.test", "Renewal", "notice", Map.of("name", "Ana"));
         var response = service.retryAttempt(first.id());
         assertEquals("EMAIL", response.channel());
@@ -84,7 +114,7 @@ class CommunicationRetryTest {
         CountDownLatch inProvider = new CountDownLatch(1);
         CountDownLatch releaseProvider = new CountDownLatch(1);
         AtomicInteger calls = new AtomicInteger();
-        WhatsAppService service = new WhatsAppService(r -> {
+        WhatsAppService service = newService(r -> {
             if (calls.incrementAndGet() == 1) return WhatsAppSender.SendResult.failure("rejected", true);
             inProvider.countDown();
             try { assertTrue(releaseProvider.await(10, TimeUnit.SECONDS)); }
@@ -106,7 +136,7 @@ class CommunicationRetryTest {
 
     @Test void confirmedDeliveryCannotBeRetriedEvenAfterFailureEvent() {
         AtomicInteger calls = new AtomicInteger();
-        WhatsAppService service = new WhatsAppService(r -> {
+        WhatsAppService service = newService(r -> {
             calls.incrementAndGet(); return WhatsAppSender.SendResult.failure("rejected", true);
         }, repository);
         UUID id = service.processSendRequest(request()).id();
@@ -120,7 +150,7 @@ class CommunicationRetryTest {
 
     @Test void unknownProviderOutcomeCannotBeRetriedAgain() {
         AtomicInteger calls = new AtomicInteger();
-        WhatsAppService service = new WhatsAppService(r -> {
+        WhatsAppService service = newService(r -> {
             if (calls.incrementAndGet() == 1) return WhatsAppSender.SendResult.failure("rejected", true);
             throw new IllegalStateException("transport outcome unknown");
         }, repository);
@@ -131,7 +161,7 @@ class CommunicationRetryTest {
     }
 
     @Test void securityEmailAndSensitiveVariablesAreNotPersistedForReplay() {
-        var service = new WhatsAppService(r -> fail("wrong channel"), repository,
+        var service = newService(r -> fail("wrong channel"), repository,
                 (to, subject, template, variables) -> { throw new EmailDispatchRejectedException("rejected"); });
         var code = service.processEmailRequest("ana@example.test", "Code", "member_signup_code", Map.of("code", "fixture-code"));
         var password = service.processEmailRequest("ana@example.test", "Notice", "notice", Map.of("temporaryPassword", "fixture-password"));
@@ -148,7 +178,7 @@ class CommunicationRetryTest {
 
     @Test void repeatedEmailChangeDispatchUsesTheSameReceiptWithoutSendingAgain() {
         var calls = new AtomicInteger();
-        var service = new WhatsAppService(r -> fail("wrong channel"), repository,
+        var service = newService(r -> fail("wrong channel"), repository,
                 (to, subject, template, variables) -> "provider-" + calls.incrementAndGet());
         var variables = Map.<String,Object>of("code", "012345", "idempotencyKey", UUID.randomUUID().toString());
         var first = service.processEmailRequest("qa@example.test", "Confirm email", "account_email_change", variables);
@@ -164,7 +194,7 @@ class CommunicationRetryTest {
         var entered = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         var calls = new AtomicInteger();
-        var service = new WhatsAppService(r -> fail("wrong channel"), repository,
+        var service = newService(r -> fail("wrong channel"), repository,
                 (to, subject, template, variables) -> {
                     calls.incrementAndGet();
                     entered.countDown();
@@ -197,7 +227,7 @@ class CommunicationRetryTest {
     }
 
     @Test void oversizedReplayPayloadIsRejectedBeforeDispatch() {
-        var service = new WhatsAppService(r -> fail("oversized content dispatched"), repository,
+        var service = newService(r -> fail("oversized content dispatched"), repository,
                 (to, subject, template, variables) -> fail("oversized content dispatched"));
         assertThrows(IllegalArgumentException.class, () -> service.processEmailRequest("ana@example.test", "Notice", "notice",
                 Map.of("name", "a".repeat(17_000))));
@@ -206,7 +236,7 @@ class CommunicationRetryTest {
     @Test void finalizationCannotOverwriteDeliveryConfirmedWhileRetryIsInFlight() {
         AtomicReference<UUID> id = new AtomicReference<>();
         AtomicInteger calls = new AtomicInteger();
-        var service = new WhatsAppService(r -> {
+        var service = newService(r -> {
             if (calls.incrementAndGet() == 1) return WhatsAppSender.SendResult.failure("rejected", true);
             var delivered = repository.findById(id.get()).orElseThrow();
             delivered.setStatus(CommunicationStatus.ENTREGADO);
@@ -220,7 +250,7 @@ class CommunicationRetryTest {
 
     @Test void attemptBudgetSurvivesSequentialRetriesAndStopsAtThree() {
         AtomicInteger calls = new AtomicInteger();
-        var service = new WhatsAppService(r -> {
+        var service = newService(r -> {
             calls.incrementAndGet(); return WhatsAppSender.SendResult.failure("rejected", true);
         }, repository);
         UUID id = service.processSendRequest(request()).id();
@@ -231,7 +261,7 @@ class CommunicationRetryTest {
     }
 
     @Test void whatsAppCredentialMarkersAndOtpAreNeverPersistedForReplay() {
-        var service = new WhatsAppService(r -> WhatsAppSender.SendResult.failure("rejected", true), repository);
+        var service = newService(r -> WhatsAppSender.SendResult.failure("rejected", true), repository);
         for (String sensitive : List.of("temporaryPassword=fixture-password", "123456", "codigo de verificacion: fixture")) {
             var request = new WhatsAppService.SendWhatsAppNotificationRequest("sensitive-" + UUID.randomUUID(),
                     "987654321", WhatsAppTemplate.TEMPLATE_EXPIRY_REMINDER, "es",
@@ -245,7 +275,7 @@ class CommunicationRetryTest {
     }
 
     @Test void authenticationTemplatesCannotEnterWhatsAppReplayWorkflow() {
-        var service = new WhatsAppService(r -> fail("authentication entered utility channel"), repository);
+        var service = newService(r -> fail("authentication entered utility channel"), repository);
         var request = new WhatsAppService.SendWhatsAppNotificationRequest("otp-" + UUID.randomUUID(),
                 "987654321", "member_signup_code", "es", List.of("123456"), true, null, "Ana", null);
         assertThrows(IllegalArgumentException.class, () -> service.processSendRequest(request));
@@ -257,7 +287,7 @@ class CommunicationRetryTest {
         var releaseProvider = new CountDownLatch(1);
         var calls = new AtomicInteger();
         String previousId = "old-" + UUID.randomUUID();
-        var service = new WhatsAppService(r -> {
+        var service = newService(r -> {
             int call = calls.incrementAndGet();
             if (call == 1) return new WhatsAppSender.SendResult(false, previousId, CommunicationStatus.FALLIDO, "rejected", true);
             if (call == 2) {

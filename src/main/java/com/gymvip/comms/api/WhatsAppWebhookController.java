@@ -2,7 +2,7 @@ package com.gymvip.comms.api;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gymvip.comms.domain.CommunicationAttempt;
-import com.gymvip.comms.domain.CommunicationAttemptRepository;
+import com.gymvip.comms.infrastructure.CommunicationAttemptRepository;
 import com.gymvip.comms.domain.CommunicationStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

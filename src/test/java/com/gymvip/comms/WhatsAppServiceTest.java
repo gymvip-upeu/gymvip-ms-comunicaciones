@@ -1,6 +1,8 @@
 package com.gymvip.comms;
 
 import com.gymvip.comms.domain.*;
+import com.gymvip.comms.infrastructure.CommunicationAttemptRepository;
+import com.gymvip.comms.infrastructure.JpaCommunicationAttemptStore;
 import com.gymvip.comms.infrastructure.SimulationWhatsAppSender;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -25,7 +27,7 @@ class WhatsAppServiceTest {
     void setUp() {
         attemptRepository.deleteAll();
         SimulationWhatsAppSender sender = new SimulationWhatsAppSender();
-        whatsAppService = new WhatsAppService(sender, attemptRepository);
+        whatsAppService = new WhatsAppService(sender, new JpaCommunicationAttemptStore(attemptRepository), null, new com.gymvip.comms.infrastructure.JacksonRetryPayloadCodec());
     }
 
     @Test

@@ -5,7 +5,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -32,27 +31,22 @@ public class WhatsAppService {
             "account_email_change", "account_email_changed");
 
     private final WhatsAppSender whatsAppSender;
-    private final CommunicationAttemptRepository attemptRepository;
+    private final CommunicationAttemptStore attemptRepository;
     private final EmailSender emailSender;
-    private final ObjectMapper payloadMapper = new ObjectMapper();
-
-    public WhatsAppService(WhatsAppSender whatsAppSender, CommunicationAttemptRepository attemptRepository) {
-        this(whatsAppSender, attemptRepository, null);
-    }
+    private final RetryPayloadCodec payloadCodec;
 
     @Autowired
-    public WhatsAppService(WhatsAppSender whatsAppSender, CommunicationAttemptRepository attemptRepository, EmailSender emailSender) {
+    public WhatsAppService(WhatsAppSender whatsAppSender, CommunicationAttemptStore attemptRepository,
+                           EmailSender emailSender,RetryPayloadCodec payloadCodec) {
         this.whatsAppSender = whatsAppSender;
         this.attemptRepository = attemptRepository;
         this.emailSender = emailSender;
+        this.payloadCodec = payloadCodec;
     }
-
-    public record RetryPayload(ChannelType channel, String templateName, String language,
-                               List<String> parameters, String subject, Map<String, Object> variables) {}
 
     private String serializePayload(RetryPayload payload) {
         try {
-            String json = payloadMapper.writeValueAsString(payload);
+            String json = payloadCodec.encode(payload);
             if (json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 16_384) {
                 throw new IllegalArgumentException("Contenido reintentable excede el límite de 16 KiB");
             }
@@ -284,7 +278,7 @@ public class WhatsAppService {
 
         RetryPayload payload;
         try {
-            payload = payloadMapper.readValue(attempt.getRetryPayload(), RetryPayload.class);
+            payload = payloadCodec.decode(attempt.getRetryPayload());
         } catch (Exception invalidPayload) {
             throw new IllegalStateException("El intento no conserva contenido reintentable. Requiere revisión manual.");
         }
@@ -333,7 +327,7 @@ public class WhatsAppService {
         try {
             // The unique request ID commits the claim before either provider can accept the message.
             attempt = attemptRepository.saveAndFlush(attempt);
-        } catch (org.springframework.dao.DataIntegrityViolationException conflict) {
+        } catch (AttemptReservationConflictException conflict) {
             if (requestId != null) {
                 var existing = attemptRepository.findByRequestId(requestId);
                 if (existing.isPresent()) return existingEmail(existing.get(), to, template);
