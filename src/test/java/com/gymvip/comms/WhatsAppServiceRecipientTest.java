@@ -32,8 +32,12 @@ class WhatsAppServiceRecipientTest {
         service = new WhatsAppService(mockSender, mockRepo, null, new com.gymvip.comms.infrastructure.JacksonRetryPayloadCodec());
 
         when(mockRepo.findByRequestId(any())).thenReturn(Optional.empty());
-        when(mockRepo.save(any(CommunicationAttempt.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(mockRepo.saveAndFlush(any(CommunicationAttempt.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        var stored = new java.util.concurrent.atomic.AtomicReference<CommunicationAttempt>();
+        when(mockRepo.saveAndFlush(any(CommunicationAttempt.class))).thenAnswer(invocation -> {
+            stored.set(invocation.getArgument(0));
+            return stored.get();
+        });
+        when(mockRepo.findById(any())).thenAnswer(invocation -> Optional.ofNullable(stored.get()));
     }
 
     @Test

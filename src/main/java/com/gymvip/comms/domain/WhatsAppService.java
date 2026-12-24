@@ -154,19 +154,12 @@ public class WhatsAppService {
         return cleaned;
     }
 
-    @Transactional
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public CommunicationResponse processSendRequest(SendWhatsAppNotificationRequest request) {
         // 1. Control de Idempotencia (HU-14 T07 y HU-17 T08)
         String reqId = request.requestId() != null && !request.requestId().isBlank()
                 ? request.requestId().trim()
                 : "REQ-" + UUID.randomUUID();
-
-        Optional<CommunicationAttempt> existing = attemptRepository.findByRequestId(reqId);
-        if (existing.isPresent()) {
-            CommunicationAttempt prev = existing.get();
-            log.info("[WHATSAPP IDEMPOTENCIA] Solicitud {} ya procesada con estado: {}", reqId, prev.getStatus());
-            return CommunicationResponse.from(prev);
-        }
 
         // 2. Determinación y Validación de Destinatario (HU-17 T06, BSUID y Usernames Meta 2026)
         String rawAddress = request.recipientAddress() != null && !request.recipientAddress().isBlank()
@@ -244,7 +237,18 @@ public class WhatsAppService {
         // utility content can be replayed; ambiguous codes/credential markers fail closed.
         if ("UTILITY".equalsIgnoreCase(templateInfo.category()) && !isSecurityTemplate(tplName)
                 && !containsSensitiveVariables(params)) attempt.setRetryPayload(serialized);
-        attempt = attemptRepository.saveAndFlush(attempt);
+        var previous = attemptRepository.findByRequestId(reqId);
+        if (previous.isPresent()) {
+            return existingWhatsApp(previous.get(), attempt);
+        }
+        try {
+            // Commit the unique reservation before contacting the provider.
+            attempt = attemptRepository.saveAndFlush(attempt);
+        } catch (AttemptReservationConflictException conflict) {
+            var reserved = attemptRepository.findByRequestId(reqId)
+                    .orElseThrow(() -> new IllegalStateException("No se pudo reservar el envío de WhatsApp."));
+            return existingWhatsApp(reserved, attempt);
+        }
 
         // 6. Despacho al Proveedor (HU-17 T05)
         WhatsAppSender.WhatsAppSendRequest sendReq = new WhatsAppSender.WhatsAppSendRequest(
@@ -259,8 +263,21 @@ public class WhatsAppService {
         WhatsAppSender.SendResult result = dispatchWhatsApp(sendReq);
         applyResult(attempt, result);
 
-        attempt = attemptRepository.save(attempt);
-        return CommunicationResponse.from(attempt);
+        attemptRepository.finishRetry(attempt.getId(), attempt.getAttemptCount(), attempt.getStatus(),
+                attempt.getExternalMessageId(), attempt.getErrorMessage(), attempt.getSentAt(), LocalDateTime.now());
+        return CommunicationResponse.from(attemptRepository.findById(attempt.getId()).orElseThrow());
+    }
+
+    private CommunicationResponse existingWhatsApp(CommunicationAttempt previous, CommunicationAttempt requested) {
+        if (previous.getChannel() != ChannelType.WHATSAPP
+                || previous.getRecipientType() != requested.getRecipientType()
+                || !Objects.equals(previous.getRecipient(), requested.getRecipient())
+                || !Objects.equals(previous.getClientId(), requested.getClientId())
+                || !Objects.equals(previous.getMembershipId(), requested.getMembershipId())
+                || !Objects.equals(previous.getTemplateName(), requested.getTemplateName())) {
+            throw new IllegalArgumentException("El identificador de envío ya está asociado a otra solicitud.");
+        }
+        return CommunicationResponse.from(previous);
     }
 
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
