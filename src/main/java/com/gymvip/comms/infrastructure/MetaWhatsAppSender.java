@@ -156,17 +156,9 @@ public class MetaWhatsAppSender implements WhatsAppSender {
                 return new SendResult(false, null, CommunicationStatus.DESCONOCIDO,
                         "Meta no confirmó el resultado del envío; requiere conciliación.", false);
             }
-            boolean retryable = statusCode == 429 || (statusCode >= 500 && statusCode < 600);
-            String detail = "";
-            if (!request.authenticationCode() && response.getBody() instanceof Map<?, ?> bodyMap && bodyMap.containsKey("error")) {
-                Object errObj = bodyMap.get("error");
-                if (errObj instanceof Map<?, ?> errMap && errMap.containsKey("message")) {
-                    detail = ": " + errMap.get("message");
-                }
-            }
-            String errorMsg = "Fallo de respuesta de Meta API (HTTP " + statusCode + ")" + detail;
-            log.error("[META WHATSAPP] Error en despacho a {}: {}", maskedTarget, errorMsg);
-            return SendResult.failure(errorMsg, retryable);
+            String errorMsg = "Fallo de respuesta de Meta API (HTTP " + statusCode + ")";
+            log.error("[META WHATSAPP] Despacho rechazado por Meta (HTTP {})", statusCode);
+            return SendResult.failure(errorMsg, statusCode == 429);
 
         } catch (Exception e) {
             log.warn("[META WHATSAPP] Resultado de transporte no confirmado ({})", e.getClass().getSimpleName());

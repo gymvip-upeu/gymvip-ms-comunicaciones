@@ -264,7 +264,8 @@ public class WhatsAppService {
         applyResult(attempt, result);
 
         attemptRepository.finishRetry(attempt.getId(), attempt.getAttemptCount(), attempt.getStatus(),
-                attempt.getExternalMessageId(), attempt.getErrorMessage(), attempt.getSentAt(), LocalDateTime.now());
+                attempt.getExternalMessageId(), attempt.getErrorMessage(), attempt.getSentAt(),
+                discardRetryPayload(result), LocalDateTime.now());
         return CommunicationResponse.from(attemptRepository.findById(attempt.getId()).orElseThrow());
     }
 
@@ -319,7 +320,8 @@ public class WhatsAppService {
                     payload.language(), payload.parameters(), type, target));
         applyResult(attempt, result);
         attemptRepository.finishRetry(attemptId, claimedCount, attempt.getStatus(),
-                attempt.getExternalMessageId(), attempt.getErrorMessage(), attempt.getSentAt(), LocalDateTime.now());
+                attempt.getExternalMessageId(), attempt.getErrorMessage(), attempt.getSentAt(),
+                discardRetryPayload(result), LocalDateTime.now());
         return CommunicationResponse.from(attemptRepository.findById(attemptId).orElseThrow());
     }
 
@@ -351,10 +353,12 @@ public class WhatsAppService {
             }
             throw new IllegalStateException("No se pudo reservar el envío de correo.");
         }
-        applyResult(attempt, dispatchEmail(to, payload));
+        WhatsAppSender.SendResult result = dispatchEmail(to, payload);
+        applyResult(attempt, result);
         try {
             attemptRepository.finishRetry(attempt.getId(), attempt.getAttemptCount(), attempt.getStatus(),
-                    attempt.getExternalMessageId(), attempt.getErrorMessage(), attempt.getSentAt(), LocalDateTime.now());
+                    attempt.getExternalMessageId(), attempt.getErrorMessage(), attempt.getSentAt(),
+                discardRetryPayload(result), LocalDateTime.now());
             return CommunicationResponse.from(attemptRepository.findById(attempt.getId()).orElseThrow());
         } catch (RuntimeException uncertain) {
             throw new IllegalStateException("No se pudo confirmar el registro de aceptación del correo.");
@@ -403,6 +407,10 @@ public class WhatsAppService {
     private WhatsAppSender.SendResult unknownResult() {
         return new WhatsAppSender.SendResult(false, null, CommunicationStatus.DESCONOCIDO,
                 "Resultado no confirmado; requiere conciliación antes de volver a enviar.", false);
+    }
+
+    private boolean discardRetryPayload(WhatsAppSender.SendResult result) {
+        return result.status() == CommunicationStatus.FALLIDO && !result.retryable();
     }
 
     private void applyResult(CommunicationAttempt attempt, WhatsAppSender.SendResult result) {

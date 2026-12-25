@@ -45,7 +45,7 @@ public class JpaCommunicationAttemptStore implements CommunicationAttemptStore {
     }
 
     @Override public int finishRetry(UUID id, int count, CommunicationStatus status, String externalId,
-                                      String error, LocalDateTime sentAt, LocalDateTime now) {
-        return repository.finishRetry(id, count, status, externalId, error, sentAt, now);
+                                      String error, LocalDateTime sentAt, boolean discardRetryPayload, LocalDateTime now) {
+        return repository.finishRetry(id, count, status, externalId, error, sentAt, discardRetryPayload, now);
     }
 }

@@ -151,13 +151,13 @@ class MetaWhatsAppSenderTest {
 
         assertFalse(result.success());
         assertFalse(result.retryable(), "Un error 400 no debe ser reintentable");
-        assertTrue(result.errorMessage().contains("400"));
+        assertEquals("Fallo de respuesta de Meta API (HTTP 400)", result.errorMessage());
         server.verify();
     }
 
     @Test
-    @DisplayName("Debe marcar como reintentable ante HTTP 429 Rate Limit o 500 Server Error")
-    void testRetryableFailureOnHttp429And500() {
+    @DisplayName("Debe marcar como reintentable ante HTTP 429 Rate Limit")
+    void testRetryableFailureOnHttp429() {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         RestClient restClient = builder.build();
@@ -179,7 +179,7 @@ class MetaWhatsAppSenderTest {
 
         assertFalse(result.success());
         assertTrue(result.retryable(), "Un error 429 DEBE ser reintentable");
-        assertTrue(result.errorMessage().contains("429"));
+        assertEquals("Fallo de respuesta de Meta API (HTTP 429)", result.errorMessage());
         server.verify();
     }
 }

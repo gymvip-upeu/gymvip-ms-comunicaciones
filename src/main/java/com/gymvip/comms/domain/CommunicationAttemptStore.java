@@ -18,5 +18,5 @@ public interface CommunicationAttemptStore {
 
     /** Finalize only the claimed attempt without overwriting confirmed delivery. */
     int finishRetry(UUID id, int count, CommunicationStatus status, String externalId,
-                    String error, LocalDateTime sentAt, LocalDateTime now);
+                    String error, LocalDateTime sentAt, boolean discardRetryPayload, LocalDateTime now);
 }

@@ -44,13 +44,13 @@ class JpaCommunicationAttemptStoreTest {
         LocalDateTime now = LocalDateTime.of(2026, 12, 6, 12, 0);
         when(repository.claimRetry(id, now)).thenReturn(0);
         when(repository.finishRetry(id, 2, CommunicationStatus.ACEPTADO_PROVEEDOR,
-                "fixture-receipt", null, null, now)).thenReturn(0);
+                "fixture-receipt", null, null, false, now)).thenReturn(0);
         assertEquals(0, store.claimRetry(id, now));
         assertEquals(0, store.finishRetry(id, 2, CommunicationStatus.ACEPTADO_PROVEEDOR,
-                "fixture-receipt", null, null, now));
+                "fixture-receipt", null, null, false, now));
         verify(repository).claimRetry(id, now);
         verify(repository).finishRetry(id, 2, CommunicationStatus.ACEPTADO_PROVEEDOR,
-                "fixture-receipt", null, null, now);
+                "fixture-receipt", null, null, false, now);
         verifyNoMoreInteractions(repository);
     }
 

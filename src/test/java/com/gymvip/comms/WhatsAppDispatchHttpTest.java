@@ -6,6 +6,8 @@ import com.gymvip.comms.domain.WhatsAppSender;
 import com.gymvip.comms.domain.WhatsAppTemplate;
 import com.gymvip.comms.infrastructure.CommunicationAttemptRepository;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -113,6 +115,38 @@ class WhatsAppDispatchHttpTest {
         assertThat(retried.recipientAddress()).isEqualTo(original.recipientAddress());
         assertThat(retried.templateName()).isEqualTo(original.templateName());
         assertThat(retried.parameters()).isEqualTo(original.parameters());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void definitiveProviderRejectionCannotBeRetried(boolean precededByTemporaryFailure) {
+        String requestId = "fixture-final-" + UUID.randomUUID();
+        var definitive = WhatsAppSender.SendResult.failure("Rechazo definitivo sintético", false);
+        if (precededByTemporaryFailure) {
+            when(provider.send(any()))
+                    .thenReturn(WhatsAppSender.SendResult.failure("Rechazo temporal sintético", true))
+                    .thenReturn(definitive);
+        } else {
+            when(provider.send(any())).thenReturn(definitive);
+        }
+
+        var first = http.postForEntity(PATH, authorized(notification(requestId)), JsonNode.class);
+        assertThat(first.getStatusCode().value()).isEqualTo(200);
+        assertThat(first.getBody().path("status").asText()).isEqualTo("FALLIDO");
+        String retryPath = "/api/v1/communications/" + first.getBody().path("id").asText() + "/retry";
+        if (precededByTemporaryFailure) {
+            var finalRejection = http.postForEntity(retryPath, authorized(null), JsonNode.class);
+            assertThat(finalRejection.getStatusCode().value()).isEqualTo(200);
+            assertThat(finalRejection.getBody().path("status").asText()).isEqualTo("FALLIDO");
+        }
+
+        assertThat(http.postForEntity(retryPath, authorized(null), JsonNode.class).getStatusCode().value()).isEqualTo(400);
+        int expectedAttempts = precededByTemporaryFailure ? 2 : 1;
+        assertThat(attempts.findByRequestId(requestId)).hasValueSatisfying(attempt -> {
+            assertThat(attempt.getRetryPayload()).isNull();
+            assertThat(attempt.getAttemptCount()).isEqualTo(expectedAttempts);
+        });
+        verify(provider, times(expectedAttempts)).send(any());
     }
 
     private Map<String, Object> notification(String requestId) {

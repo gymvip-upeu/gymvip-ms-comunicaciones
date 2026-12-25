@@ -50,14 +50,15 @@ public interface CommunicationAttemptRepository extends JpaRepository<Communicat
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     @Query("""
             update CommunicationAttempt a set a.status = :status, a.externalMessageId = :externalId,
-            a.errorMessage = :error, a.sentAt = :sentAt, a.updatedAt = :now
+            a.errorMessage = :error, a.sentAt = :sentAt, a.updatedAt = :now,
+            a.retryPayload = CASE WHEN :discardRetryPayload = true THEN null ELSE a.retryPayload END
             where a.id = :id and a.status = com.gymvip.comms.domain.CommunicationStatus.SOLICITADO
             and a.attemptCount = :count and a.deliveredAt is null and a.readAt is null
             """)
     int finishRetry(@Param("id") UUID id, @Param("count") int count,
                     @Param("status") CommunicationStatus status, @Param("externalId") String externalId,
                     @Param("error") String error, @Param("sentAt") LocalDateTime sentAt,
-                    @Param("now") LocalDateTime now);
+                    @Param("discardRetryPayload") boolean discardRetryPayload, @Param("now") LocalDateTime now);
 
     default Page<CommunicationAttempt> findWithFilters(
             CommunicationStatus status,
