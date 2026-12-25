@@ -4,6 +4,7 @@ import com.gymvip.comms.domain.*;
 import com.gymvip.comms.infrastructure.CommunicationAttemptRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -90,7 +91,7 @@ public class CommunicationsQueryController {
             return ResponseEntity.badRequest().body(Map.of("error", "Paginación inválida."));
         }
         String term = (search != null && !search.isBlank()) ? search.trim() : null;
-        PageRequest pageRequest = PageRequest.of(page, size);
+        PageRequest pageRequest = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt", "id"));
 
         Page<CommunicationAttempt> paged = repository.findWithFilters(st, ch, term, pageRequest);
 

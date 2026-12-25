@@ -12,7 +12,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.hasSize;
@@ -34,6 +36,9 @@ class CommunicationsQueryTest {
 
     @Autowired
     private CommunicationAttemptRepository repository;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @BeforeEach
     void setUp() {
@@ -111,6 +116,28 @@ class CommunicationsQueryTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements", is(1)))
                 .andExpect(jsonPath("$.content[0].clientName", is("Juan Perez")));
+    }
+
+    @Test
+    void ordersPagesByMostRecentAttemptAndBreaksDateTiesById() throws Exception {
+        var older = UUID.fromString("00000000-0000-0000-0000-000000000003");
+        var lower = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        var higher = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        for (UUID id : new UUID[]{older, higher, lower}) {
+            repository.saveAndFlush(new CommunicationAttempt(id, id.toString(), ChannelType.APP,
+                    "+51987654321", null, "Prueba", null, "aviso", "summary"));
+            var createdAt = LocalDateTime.of(2026, 12, 24, 12, 0).plusDays(id.equals(older) ? 0 : 1);
+            jdbc.update("UPDATE communication_attempts SET created_at = ? WHERE id = ?", createdAt, id);
+        }
+
+        var expectedOrder = new UUID[]{higher, lower, older};
+        for (int page = 0; page < expectedOrder.length; page++) {
+            mockMvc.perform(get("/api/v1/communications").header("X-Service-Key", serviceKey)
+                            .param("page", String.valueOf(page)).param("size", "1"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.totalElements", is(3)))
+                    .andExpect(jsonPath("$.content[0].id", is(expectedOrder[page].toString())));
+        }
     }
 
     @Test
