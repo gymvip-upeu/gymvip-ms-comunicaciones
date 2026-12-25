@@ -6,6 +6,7 @@ import com.gymvip.comms.domain.WhatsAppSender;
 import com.gymvip.comms.domain.WhatsAppTemplate;
 import com.gymvip.comms.infrastructure.CommunicationAttemptRepository;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -25,6 +26,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -47,14 +49,7 @@ class WhatsAppDispatchHttpTest {
             return WhatsAppSender.SendResult.success("wamid.fixture-receipt", CommunicationStatus.ACEPTADO_PROVEEDOR);
         });
 
-        var request = Map.<String, Object>of(
-                "requestId", requestId,
-                "phoneNumber", "+12025550112",
-                "templateName", WhatsAppTemplate.TEMPLATE_EXPIRY_REMINDER,
-                "parameters", List.of("Socio sintético", "Plan de prueba", "2026-12-31", "7"),
-                "consentWhatsapp", true,
-                "clientId", UUID.randomUUID(),
-                "membershipId", UUID.randomUUID());
+        var request = notification(requestId);
 
         assertThat(http.postForEntity(PATH, request, JsonNode.class).getStatusCode().value()).isEqualTo(401);
         var original = CompletableFuture.supplyAsync(() ->
@@ -89,6 +84,46 @@ class WhatsAppDispatchHttpTest {
         } finally {
             release.countDown();
         }
+    }
+
+    @Test void authorizedRetryKeepsOriginalRecipientAndPersistsAcceptance() {
+        String requestId = "fixture-retry-" + UUID.randomUUID();
+        when(provider.send(any()))
+                .thenReturn(WhatsAppSender.SendResult.failure("Rechazo temporal sintético", true))
+                .thenReturn(WhatsAppSender.SendResult.success("wamid.fixture-retried", CommunicationStatus.ACEPTADO_PROVEEDOR));
+
+        var first = http.postForEntity(PATH, authorized(notification(requestId)), JsonNode.class);
+        assertThat(first.getStatusCode().value()).isEqualTo(200);
+        assertThat(first.getBody().path("status").asText()).isEqualTo("FALLIDO");
+        String retryPath = "/api/v1/communications/" + first.getBody().path("id").asText() + "/retry";
+        assertThat(http.postForEntity(retryPath, null, JsonNode.class).getStatusCode().value()).isEqualTo(401);
+
+        var recovered = http.postForEntity(retryPath, authorized(null), JsonNode.class);
+        assertThat(recovered.getStatusCode().value()).isEqualTo(200);
+        assertThat(recovered.getBody().path("status").asText()).isEqualTo("ACEPTADO_PROVEEDOR");
+        assertThat(recovered.getBody().path("externalMessageId").asText()).isEqualTo("wamid.fixture-retried");
+        assertThat(attempts.findByRequestId(requestId)).hasValueSatisfying(attempt ->
+                assertThat(attempt.getAttemptCount()).isEqualTo(2));
+
+        assertThat(http.postForEntity(retryPath, authorized(null), JsonNode.class).getStatusCode().value()).isEqualTo(400);
+        var requests = ArgumentCaptor.forClass(WhatsAppSender.WhatsAppSendRequest.class);
+        verify(provider, times(2)).send(requests.capture());
+        var original = requests.getAllValues().getFirst();
+        var retried = requests.getAllValues().getLast();
+        assertThat(retried.recipientAddress()).isEqualTo(original.recipientAddress());
+        assertThat(retried.templateName()).isEqualTo(original.templateName());
+        assertThat(retried.parameters()).isEqualTo(original.parameters());
+    }
+
+    private Map<String, Object> notification(String requestId) {
+        return Map.<String, Object>of(
+                "requestId", requestId,
+                "phoneNumber", "+12025550112",
+                "templateName", WhatsAppTemplate.TEMPLATE_EXPIRY_REMINDER,
+                "parameters", List.of("Socio sintético", "Plan de prueba", "2026-12-31", "7"),
+                "consentWhatsapp", true,
+                "clientId", UUID.randomUUID(),
+                "membershipId", UUID.randomUUID());
     }
 
     private HttpEntity<Map<String, Object>> authorized(Map<String, Object> payload) {
