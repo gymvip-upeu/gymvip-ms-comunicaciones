@@ -12,10 +12,14 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @RestController
 @RequestMapping("/api/v1/messages")
 public class CommsController {
+
+    private static final Pattern TEMPLATE_SLOT = Pattern.compile("\\{\\{([1-9][0-9]*)}}");
 
     private final EmailSender emailSender;
     private final WhatsAppService whatsAppService;
@@ -157,10 +161,19 @@ public class CommsController {
         String description = tpl.description();
         List<String> params = request.parameters() != null ? request.parameters() : List.of();
 
-        String rendered = description;
-        for (int i = 0; i < params.size(); i++) {
-            rendered = rendered.replace("{{" + (i + 1) + "}}", params.get(i));
+        if (params.size() > 32 || params.stream().anyMatch(value -> value == null || value.length() > 1024)) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "status", 400,
+                    "error", "Invalid Parameters",
+                    "message", "Parámetros de comunicación fuera de los límites permitidos"
+            ));
         }
+
+        String rendered = TEMPLATE_SLOT.matcher(description).replaceAll(match -> {
+            int index = Integer.parseInt(match.group(1)) - 1;
+            String text = index < params.size() ? params.get(index) : match.group();
+            return Matcher.quoteReplacement(text);
+        });
 
         return ResponseEntity.ok(Map.of(
                 "templateName", tpl.name(),
